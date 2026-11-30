@@ -1,4 +1,5 @@
-// JNI bridge between expo.modules.libghostty.GhosttyVt and libghostty-vt.
+// JNI bridge between expo.modules.libghostty.GhosttyVt and libghostty-vt
+// (1.0 C API; see vendor-manifest.json for the pinned release).
 //
 // One native handle owns a terminal, its render state, reusable row/cell
 // iterators, and a key encoder. All calls come from the Android main thread
@@ -58,6 +59,9 @@ constexpr size_t kRowHeaderBytes = 4 * sizeof(int32_t);
 constexpr size_t kCellRecordBytes = 16;
 // Cap per-cell grapheme text; anything longer is truncated (degenerate input).
 constexpr uint32_t kMaxCellTextUnits = 32;
+// Every codepoint is at least one UTF-16 unit, so this many codepoints always
+// fill the per-cell cap; the rest of a longer grapheme is dropped anyway.
+constexpr size_t kMaxCellCodepoints = kMaxCellTextUnits;
 
 // Event flags drained by nativeTakeEventFlags after each write; must mirror
 // GhosttyVt.EVENT_* on the Kotlin side.
@@ -125,9 +129,11 @@ bool viewportGridRef(Session* session, jint col, jint row, GhosttyGridRef* out) 
 
 // Selection changes don't reliably mark rows dirty for our snapshot; force a
 // full re-emit so the per-row selection ranges refresh everywhere.
+// ghostty_render_state_update only escalates the dirty state, so a FULL set
+// here survives into the next snapshot.
 void markRenderDirtyFull(Session* session) {
-  GhosttyRenderStateDirty full = GHOSTTY_RENDER_STATE_DIRTY_FULL;
-  ghostty_render_state_set(session->renderState, GHOSTTY_RENDER_STATE_OPTION_DIRTY, &full);
+  const GhosttyRenderStateDirty full = GHOSTTY_RENDER_STATE_DIRTY_FULL;
+  ghostty_render_state_set(session->renderState, GHOSTTY_RENDER_STATE_OPT_DIRTY, &full);
 }
 
 bool installSelection(Session* session, const GhosttySelection* selection) {
@@ -268,12 +274,9 @@ JNIEXPORT jlong JNICALL
 Java_expo_modules_libghostty_GhosttyVt_nativeCreate(
     JNIEnv*, jobject, jint cols, jint rows, jlong maxScrollback) {
   auto* session = new Session();
-  GhosttyTerminalOptions opts{};
-  opts.cols = static_cast<uint16_t>(cols);
-  opts.rows = static_cast<uint16_t>(rows);
-  opts.max_scrollback = static_cast<size_t>(maxScrollback);
 
-  if (ghostty_terminal_new(nullptr, &session->term, opts) != GHOSTTY_SUCCESS ||
+  if (ghostty_terminal_new(nullptr, &session->term, static_cast<uint16_t>(cols),
+                           static_cast<uint16_t>(rows)) != GHOSTTY_SUCCESS ||
       ghostty_render_state_new(nullptr, &session->renderState) != GHOSTTY_SUCCESS ||
       ghostty_render_state_row_iterator_new(nullptr, &session->rowIter) != GHOSTTY_SUCCESS ||
       ghostty_render_state_row_cells_new(nullptr, &session->cells) != GHOSTTY_SUCCESS ||
@@ -283,6 +286,13 @@ Java_expo_modules_libghostty_GhosttyVt_nativeCreate(
     destroySession(session);
     return 0;
   }
+
+  // The pre-1.0 options struct's max_scrollback was this same byte budget
+  // (ghostty's PageList max size), despite its "lines" doc comment; 1.0 names
+  // it explicitly and adds a separate line limit we leave unset.
+  const auto scrollbackBytes = static_cast<size_t>(maxScrollback);
+  ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES,
+                       &scrollbackBytes);
 
   ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_USERDATA, session);
   ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_WRITE_PTY,
@@ -430,7 +440,7 @@ Java_expo_modules_libghostty_GhosttyVt_nativeScroll(
   auto* session = fromHandle(handle);
   if (session == nullptr) return;
   GhosttyTerminalScrollViewport behavior{};
-  behavior.tag = GHOSTTY_SCROLL_VIEWPORT_DELTA;
+  behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA;
   behavior.value.delta = deltaRows;
   ghostty_terminal_scroll_viewport(session->term, behavior);
 }
@@ -441,7 +451,7 @@ Java_expo_modules_libghostty_GhosttyVt_nativeScrollToBottom(
   auto* session = fromHandle(handle);
   if (session == nullptr) return;
   GhosttyTerminalScrollViewport behavior{};
-  behavior.tag = GHOSTTY_SCROLL_VIEWPORT_BOTTOM;
+  behavior.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM;
   ghostty_terminal_scroll_viewport(session->term, behavior);
 }
 
@@ -487,32 +497,25 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSnapshot(
   ghostty_render_state_get(session->renderState, GHOSTTY_RENDER_STATE_DATA_COLS, &cols);
   ghostty_render_state_get(session->renderState, GHOSTTY_RENDER_STATE_DATA_ROWS, &rows);
 
-  GhosttyRenderStateColors colors{};
-  colors.size = sizeof(colors);
-  ghostty_render_state_colors_get(session->renderState, &colors);
+  // Only the two defaults are needed per frame; DATA_COLORS would also copy
+  // the 256-entry palette.
+  GhosttyColorRgb background{};
+  GhosttyColorRgb foreground{};
+  ghostty_render_state_get(session->renderState, GHOSTTY_RENDER_STATE_DATA_COLOR_BACKGROUND,
+                           &background);
+  ghostty_render_state_get(session->renderState, GHOSTTY_RENDER_STATE_DATA_COLOR_FOREGROUND,
+                           &foreground);
 
-  bool cursorVisible = false;
-  bool cursorBlinking = false;
-  bool cursorInViewport = false;
-  ghostty_render_state_get(session->renderState, GHOSTTY_RENDER_STATE_DATA_CURSOR_VISIBLE,
-                           &cursorVisible);
-  ghostty_render_state_get(session->renderState, GHOSTTY_RENDER_STATE_DATA_CURSOR_BLINKING,
-                           &cursorBlinking);
-  ghostty_render_state_get(session->renderState,
-                           GHOSTTY_RENDER_STATE_DATA_CURSOR_VIEWPORT_HAS_VALUE,
-                           &cursorInViewport);
-  uint16_t cursorX = 0;
-  uint16_t cursorY = 0;
-  GhosttyRenderStateCursorVisualStyle cursorStyle =
-      GHOSTTY_RENDER_STATE_CURSOR_VISUAL_STYLE_BLOCK;
-  if (cursorInViewport) {
-    ghostty_render_state_get(session->renderState, GHOSTTY_RENDER_STATE_DATA_CURSOR_VIEWPORT_X,
-                             &cursorX);
-    ghostty_render_state_get(session->renderState, GHOSTTY_RENDER_STATE_DATA_CURSOR_VIEWPORT_Y,
-                             &cursorY);
-    ghostty_render_state_get(session->renderState,
-                             GHOSTTY_RENDER_STATE_DATA_CURSOR_VISUAL_STYLE, &cursorStyle);
+  GhosttyRenderStateCursor cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
+  if (ghostty_render_state_get(session->renderState, GHOSTTY_RENDER_STATE_DATA_CURSOR,
+                               &cursor) != GHOSTTY_SUCCESS) {
+    return -1;
   }
+  // viewport_x/y and visual_style are undefined unless the cursor is in the
+  // viewport.
+  const bool cursorInViewport = cursor.viewport_has_value;
+  const GhosttyCursorStyle cursorStyle =
+      cursorInViewport ? cursor.visual_style : GHOSTTY_CURSOR_STYLE_BLOCK;
 
   GhosttyColorRgb cursorRgb{};
   int32_t cursorColor = 0;
@@ -526,14 +529,14 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSnapshot(
   header[1] = static_cast<int32_t>(dirty);
   header[2] = cols;
   header[3] = rows;
-  header[4] = argb(colors.background);
-  header[5] = argb(colors.foreground);
-  header[6] = cursorInViewport ? cursorX : -1;
-  header[7] = cursorInViewport ? cursorY : -1;
+  header[4] = argb(background);
+  header[5] = argb(foreground);
+  header[6] = cursorInViewport ? cursor.viewport_x : -1;
+  header[7] = cursorInViewport ? cursor.viewport_y : -1;
   header[8] = static_cast<int32_t>(cursorStyle);
-  header[9] = cursorVisible ? 1 : 0;
+  header[9] = cursor.visible ? 1 : 0;
   header[10] = 0;
-  header[11] = cursorBlinking ? 1 : 0;
+  header[11] = cursor.blinking ? 1 : 0;
   header[12] = cursorColor;
 
   if (dirty == GHOSTTY_RENDER_STATE_DIRTY_FALSE) return 0;
@@ -545,21 +548,12 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSnapshot(
 
   size_t offset = kHeaderBytes;
   int32_t rowCount = 0;
-  int32_t rowIndex = -1;
-  const bool kFalse = false;
+  uint16_t rowIndex = 0;
 
-  while (ghostty_render_state_row_iterator_next(session->rowIter)) {
-    rowIndex++;
-
-    bool rowDirty = false;
-    ghostty_render_state_row_get(session->rowIter, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY,
-                                 &rowDirty);
-    if (rowDirty) {
-      ghostty_render_state_row_set(session->rowIter, GHOSTTY_RENDER_STATE_ROW_OPTION_DIRTY,
-                                   &kFalse);
-    }
-    if (dirty != GHOSTTY_RENDER_STATE_DIRTY_FULL && !rowDirty) continue;
-
+  // Visits every row on a FULL redraw, only the dirty ones on PARTIAL. Dirty
+  // state is consumed once, by ghostty_render_state_clean after the loop, so
+  // an error return leaves it intact for the next attempt.
+  while (ghostty_render_state_row_iterator_next_dirty(session->rowIter, &rowIndex)) {
     const size_t cellsOffset = offset + kRowHeaderBytes;
     const size_t textOffset = cellsOffset + static_cast<size_t>(cols) * kCellRecordBytes;
     if (textOffset > cap) return -1;
@@ -567,8 +561,8 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSnapshot(
     auto* rowHeader = reinterpret_cast<int32_t*>(base + offset);
     rowHeader[0] = rowIndex;
 
-    GhosttyRenderStateRowSelection selection{};
-    selection.size = sizeof(selection);
+    GhosttyRenderStateRowSelection selection =
+        GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
     const GhosttyResult selResult = ghostty_render_state_row_get(
         session->rowIter, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selection);
     rowHeader[1] = selResult == GHOSTTY_SUCCESS ? selection.start_x : -1;
@@ -582,7 +576,6 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSnapshot(
     auto* textBlob = reinterpret_cast<uint16_t*>(base + textOffset);
     const uint32_t textCapUnits = static_cast<uint32_t>((cap - textOffset) / 2);
     uint32_t textUnits = 0;
-    std::vector<uint32_t> bigGrapheme;
 
     int32_t col = 0;
     while (col < cols && ghostty_render_state_row_cells_next(session->cells)) {
@@ -605,18 +598,18 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSnapshot(
       ghostty_render_state_row_cells_get(session->cells,
                                          GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_HAS_STYLING,
                                          &hasStyling);
-      if (hasStyling) {
-        GhosttyStyle style{};
-        style.size = sizeof(style);
-        ghostty_render_state_row_cells_get(session->cells,
-                                           GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
-        if (style.bold) flags |= kFlagBold;
-        if (style.italic) flags |= kFlagItalic;
-        if (style.faint) flags |= kFlagFaint;
-        if (style.underline != 0) flags |= kFlagUnderline;
-        if (style.strikethrough) flags |= kFlagStrikethrough;
-        if (style.inverse) flags |= kFlagInverse;
-        if (style.invisible) flags |= kFlagInvisible;
+      GhosttyStyle style{};
+      if (hasStyling &&
+          ghostty_render_state_row_cells_get(session->cells,
+                                             GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE,
+                                             &style) == GHOSTTY_SUCCESS) {
+        if (style.flags & GHOSTTY_STYLE_FLAG_BOLD) flags |= kFlagBold;
+        if (style.flags & GHOSTTY_STYLE_FLAG_ITALIC) flags |= kFlagItalic;
+        if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) flags |= kFlagFaint;
+        if (GHOSTTY_STYLE_UNDERLINE(style) != 0) flags |= kFlagUnderline;
+        if (style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) flags |= kFlagStrikethrough;
+        if (style.flags & GHOSTTY_STYLE_FLAG_INVERSE) flags |= kFlagInverse;
+        if (style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE) flags |= kFlagInvisible;
       }
 
       GhosttyColorRgb cellColor{};
@@ -637,27 +630,23 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSnapshot(
 
       const uint32_t cellTextStart = textUnits;
       uint32_t cellUnits = 0;
-      uint32_t graphemeLen = 0;
       if ((flags & kFlagSpacer) == 0) {
-        ghostty_render_state_row_cells_get(session->cells,
-                                           GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN,
-                                           &graphemeLen);
-      }
-      if (graphemeLen > 0) {
-        uint32_t stackBuf[16];
-        uint32_t* codepoints = stackBuf;
-        if (graphemeLen > 16) {
-          bigGrapheme.resize(graphemeLen);
-          codepoints = bigGrapheme.data();
-        }
-        ghostty_render_state_row_cells_get(session->cells,
-                                           GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF,
-                                           codepoints);
-        for (uint32_t i = 0; i < graphemeLen && cellUnits < kMaxCellTextUnits; i++) {
-          const uint32_t written =
-              appendUtf16(codepoints[i], textBlob, textUnits + cellUnits, textCapUnits);
-          if (written == 0) break;
-          cellUnits += written;
+        // A grapheme longer than the buffer comes back as its first
+        // kMaxCellCodepoints codepoints with GHOSTTY_OUT_OF_SPACE; that is
+        // already past the per-cell text cap, so the prefix is all we keep.
+        uint32_t codepoints[kMaxCellCodepoints];
+        GhosttyCodepointBuffer grapheme{codepoints, kMaxCellCodepoints, 0};
+        const GhosttyResult graphemeResult = ghostty_render_state_row_cells_get(
+            session->cells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &grapheme);
+        if (graphemeResult == GHOSTTY_SUCCESS || graphemeResult == GHOSTTY_OUT_OF_SPACE) {
+          const size_t count = grapheme.len < kMaxCellCodepoints ? grapheme.len
+                                                                 : kMaxCellCodepoints;
+          for (size_t i = 0; i < count && cellUnits < kMaxCellTextUnits; i++) {
+            const uint32_t written =
+                appendUtf16(codepoints[i], textBlob, textUnits + cellUnits, textCapUnits);
+            if (written == 0) break;
+            cellUnits += written;
+          }
         }
       }
       textUnits += cellUnits;
@@ -688,8 +677,7 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSnapshot(
     rowCount++;
   }
 
-  GhosttyRenderStateDirty clean = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
-  ghostty_render_state_set(session->renderState, GHOSTTY_RENDER_STATE_OPTION_DIRTY, &clean);
+  ghostty_render_state_clean(session->renderState);
 
   header[10] = rowCount;
   return rowCount;
@@ -701,13 +689,11 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSelectWord(
   auto* session = fromHandle(handle);
   if (session == nullptr) return JNI_FALSE;
   GhosttyGridRef ref{};
-  ref.size = sizeof(ref);
   if (!viewportGridRef(session, col, row, &ref)) return JNI_FALSE;
-  GhosttyTerminalSelectWordOptions options{};
-  options.size = sizeof(options);
+  GhosttyTerminalSelectWordOptions options =
+      GHOSTTY_INIT_SIZED(GhosttyTerminalSelectWordOptions);
   options.ref = ref;
   GhosttySelection selection{};
-  selection.size = sizeof(selection);
   if (ghostty_terminal_select_word(session->term, &options, &selection) != GHOSTTY_SUCCESS) {
     return JNI_FALSE;
   }
@@ -719,7 +705,6 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSelectAll(JNIEnv*, jobject, jlong h
   auto* session = fromHandle(handle);
   if (session == nullptr) return JNI_FALSE;
   GhosttySelection selection{};
-  selection.size = sizeof(selection);
   if (ghostty_terminal_select_all(session->term, &selection) != GHOSTTY_SUCCESS) {
     return JNI_FALSE;
   }
@@ -732,15 +717,12 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSetSelection(
   auto* session = fromHandle(handle);
   if (session == nullptr) return JNI_FALSE;
   GhosttyGridRef start{};
-  start.size = sizeof(start);
   GhosttyGridRef end{};
-  end.size = sizeof(end);
   if (!viewportGridRef(session, anchorCol, anchorRow, &start) ||
       !viewportGridRef(session, col, row, &end)) {
     return JNI_FALSE;
   }
   GhosttySelection selection{};
-  selection.size = sizeof(selection);
   selection.start = start;
   selection.end = end;
   selection.rectangle = false;
@@ -762,25 +744,44 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSelectionText(
     JNIEnv* env, jobject, jlong handle) {
   auto* session = fromHandle(handle);
   if (session == nullptr) return nullptr;
-  GhosttyTerminalSelectionFormatOptions options{};
-  options.size = sizeof(options);
-  options.emit = GHOSTTY_FORMATTER_FORMAT_PLAIN;
-  options.unwrap = true;
-  options.trim = true;
-  options.selection = nullptr;
 
-  size_t needed = 0;
-  GhosttyResult result =
-      ghostty_terminal_selection_format_buf(session->term, options, nullptr, 0, &needed);
-  if (result != GHOSTTY_OUT_OF_SPACE && result != GHOSTTY_SUCCESS) return nullptr;
-
-  std::vector<uint8_t> buf(needed);
-  size_t written = 0;
-  if (needed > 0) {
-    result = ghostty_terminal_selection_format_buf(session->term, options, buf.data(),
-                                                   buf.size(), &written);
-    if (result != GHOSTTY_SUCCESS) return nullptr;
+  // The snapshot's grid refs stay valid until the next mutating terminal
+  // call; formatting reads the terminal without mutating it.
+  GhosttySelection selection{};
+  if (ghostty_terminal_get(session->term, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) !=
+      GHOSTTY_SUCCESS) {
+    return nullptr;
   }
+
+  GhosttyFormatter formatter = nullptr;
+  if (ghostty_formatter_terminal_new(nullptr, &formatter, session->term) != GHOSTTY_SUCCESS) {
+    return nullptr;
+  }
+  const GhosttyFormatterFormat emit = GHOSTTY_FORMATTER_FORMAT_PLAIN;
+  const bool unwrap = true;
+  const bool trim = true;
+  std::vector<uint8_t> buf;
+  size_t written = 0;
+  GhosttyResult result = GHOSTTY_SUCCESS;
+  if (ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EMIT, &emit) != GHOSTTY_SUCCESS ||
+      ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap) !=
+          GHOSTTY_SUCCESS ||
+      ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_TRIM, &trim) != GHOSTTY_SUCCESS ||
+      ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection) !=
+          GHOSTTY_SUCCESS) {
+    result = GHOSTTY_INVALID_VALUE;
+  } else {
+    // Size query: SUCCESS with 0 for empty output, OUT_OF_SPACE otherwise.
+    size_t needed = 0;
+    result = ghostty_formatter_format_buf(formatter, nullptr, 0, &needed);
+    if (result == GHOSTTY_OUT_OF_SPACE) {
+      buf.resize(needed);
+      result = ghostty_formatter_format_buf(formatter, buf.data(), buf.size(), &written);
+    }
+  }
+  ghostty_formatter_free(formatter);
+  if (result != GHOSTTY_SUCCESS) return nullptr;
+
   jbyteArray out = env->NewByteArray(static_cast<jsize>(written));
   if (out == nullptr) return nullptr;
   env->SetByteArrayRegion(out, 0, static_cast<jsize>(written),
@@ -814,11 +815,12 @@ Java_expo_modules_libghostty_GhosttyVt_nativeEncodePaste(
     env->GetByteArrayRegion(data, 0, len, reinterpret_cast<jbyte*>(input.data()));
   }
 
-  bool bracketed = false;
-  ghostty_terminal_mode_get(session->term, GHOSTTY_MODE_BRACKETED_PASTE, &bracketed);
+  GhosttyTerminalModeConfig bracketedPaste{GHOSTTY_MODE_BRACKETED_PASTE, false};
+  ghostty_terminal_get(session->term, GHOSTTY_TERMINAL_DATA_MODE, &bracketedPaste);
+  const bool bracketed = bracketedPaste.value;
 
   // Bracketed wrapping adds 12 bytes; stripping/CR replacement is 1:1.
-  std::vector<char> out(input.size() + 16);
+  std::vector<uint8_t> out(input.size() + 16);
   size_t written = 0;
   GhosttyResult result = ghostty_paste_encode(input.data(), input.size(), bracketed,
                                               out.data(), out.size(), &written);
@@ -844,7 +846,7 @@ Java_expo_modules_libghostty_GhosttyVt_nativeEncodeKey(
 
   // Terminal modes (DECCKM, Kitty flags, ...) change as programs run; sync
   // the encoder before every encode so arrows/keypad follow the active mode.
-  ghostty_key_encoder_setopt_from_terminal(session->encoder, session->term);
+  ghostty_key_encoder_set_from_terminal(session->encoder, session->term);
 
   GhosttyKeyAction keyAction = GHOSTTY_KEY_ACTION_PRESS;
   if (action == 0) keyAction = GHOSTTY_KEY_ACTION_RELEASE;
@@ -864,16 +866,17 @@ Java_expo_modules_libghostty_GhosttyVt_nativeEncodeKey(
     utf8Len = env->GetArrayLength(utf8);
     if (utf8Len > 0) utf8Bytes = env->GetByteArrayElements(utf8, nullptr);
   }
-  ghostty_key_event_set_utf8(session->keyEvent,
-                             reinterpret_cast<const char*>(utf8Bytes),
-                             static_cast<size_t>(utf8Bytes != nullptr ? utf8Len : 0));
+  ghostty_key_event_set_utf8(
+      session->keyEvent,
+      GhosttyString{reinterpret_cast<const uint8_t*>(utf8Bytes),
+                    static_cast<size_t>(utf8Bytes != nullptr ? utf8Len : 0)});
 
-  char stackBuf[128];
+  uint8_t stackBuf[128];
   size_t written = 0;
   GhosttyResult result = ghostty_key_encoder_encode(session->encoder, session->keyEvent,
                                                     stackBuf, sizeof(stackBuf), &written);
-  std::vector<char> heapBuf;
-  const char* out = stackBuf;
+  std::vector<uint8_t> heapBuf;
+  const uint8_t* out = stackBuf;
   if (result == GHOSTTY_OUT_OF_SPACE) {
     heapBuf.resize(written);
     result = ghostty_key_encoder_encode(session->encoder, session->keyEvent, heapBuf.data(),
@@ -881,8 +884,8 @@ Java_expo_modules_libghostty_GhosttyVt_nativeEncodeKey(
     out = heapBuf.data();
   }
 
-  // The event borrows the utf8 pointer; clear it before releasing the array.
-  ghostty_key_event_set_utf8(session->keyEvent, nullptr, 0);
+  // The event borrows the utf8 bytes; clear them before releasing the array.
+  ghostty_key_event_set_utf8(session->keyEvent, GhosttyString{nullptr, 0});
   if (utf8Bytes != nullptr) env->ReleaseByteArrayElements(utf8, utf8Bytes, JNI_ABORT);
 
   if (result != GHOSTTY_SUCCESS || written == 0) return nullptr;

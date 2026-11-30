@@ -41,6 +41,12 @@
   access (C617.1) for the new file staging. `sync-vendor.sh` now pins the
   XCFramework url + checksum from the tag's `Package.swift`.
 - Releases are GitHub release tarballs (`release.yml`) instead of npm.
+- Android vendor bump: libghostty-vt from ghostty `b0947378349e` (pre-1.0
+  C API) to the `vt-1.0.2` release (stable libghostty-vt 1.0 C API), built
+  with Zig 0.17.1 + NDK r27. The JNI shim is ported to the 1.0 API; the
+  Kotlin-facing JNI contract and snapshot format are unchanged. Upstream's
+  paste-safety check now also treats a bare carriage return as unsafe, so
+  such pastes ask for confirmation like newlines do.
 - First automated test suites: vitest covers the TerminalView imperative
   queue (the 0.8.1 mount-race contract), and JUnit covers the Android
   snapshot wire format, cell color resolution, and the sticky-modifier state

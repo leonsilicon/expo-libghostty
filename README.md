@@ -135,11 +135,13 @@ drift issue open while any is behind. Once React Native supports SPM
 dependencies this layer disappears in favor of the upstream package.
 
 On Android, `android/vendor/` holds per-ABI `libghostty-vt.a` static
-libraries plus the matching C headers, cross-compiled from a pinned ghostty
-commit (Zig 0.15.2 + NDK r27); `vendor-manifest.json` pins the tarball
-checksum. A thin JNI shim (`android/src/main/cpp/ghostty_jni.cpp`) exposes
-the terminal + render-state loop to Kotlin, which paints the grid with
-Canvas/Skia (`GhosttyTerminalView.kt`).
+libraries plus the matching C headers, cross-compiled from ghostty's
+`vt-1.0.2` release tag (libghostty-vt 1.0, the stable C API; Zig 0.17.1 +
+NDK r27) by the `build-android-libs.yml` workflow; `vendor-manifest.json`
+pins the commit and the tarball checksum. A thin JNI shim
+(`android/src/main/cpp/ghostty_jni.cpp`) exposes the terminal +
+render-state loop to Kotlin, which paints the grid with Canvas/Skia
+(`GhosttyTerminalView.kt`).
 
 ## Troubleshooting
 
