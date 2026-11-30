@@ -9,16 +9,18 @@ on:
   workflow_dispatch:
     inputs:
       ghostty_commit:
-        description: ghostty commit to build (C ABI is not yet stable — always pin)
+        description: ghostty commit to build (pin a vt-X.Y.Z release tag's commit)
         required: true
-        default: b0947378349eff70f7030dda0e6d022fae1e6fbd
+        # vt-1.0.2 (libghostty-vt 1.0, the stable C API).
+        default: 573c4a21e02311ae87844af26b6a7a179f82858e
 
 permissions:
   contents: write
 
 env:
-  # ghostty's requireZig hard-pins the minor version.
-  ZIG_VERSION: 0.15.2
+  # ghostty's requireZig hard-pins the minor version (build.zig.zon
+  # minimum_zig_version = 0.17.0); 0.17.1 is what ghostty's own flake uses.
+  ZIG_VERSION: 0.17.1
   NDK_VERSION: 27.1.12297006
   # Symbols-only Nerd Font bundled as an AAR asset for PUA glyph cells.
   NERD_FONTS_VERSION: v3.4.0
