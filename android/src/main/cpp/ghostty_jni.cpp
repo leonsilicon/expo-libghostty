@@ -69,6 +69,12 @@ constexpr jint kEventBell = 1;
 constexpr jint kEventTitle = 1 << 1;
 constexpr jint kEventPwd = 1 << 2;
 
+// The view's built-in default colors. libghostty-vt has none of its own: an
+// unset default foreground/background leaves the render state on whatever
+// colors it last saw, so clearing a theme restores these instead.
+constexpr GhosttyColorRgb kDefaultBackground{0x00, 0x00, 0x00};
+constexpr GhosttyColorRgb kDefaultForeground{0xFF, 0xFF, 0xFF};
+
 struct Session {
   GhosttyTerminal term = nullptr;
   GhosttyRenderState renderState = nullptr;
@@ -304,10 +310,8 @@ Java_expo_modules_libghostty_GhosttyVt_nativeCreate(
   ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_PWD_CHANGED,
                        reinterpret_cast<const void*>(&pwdChangedCallback));
 
-  GhosttyColorRgb bg{0x00, 0x00, 0x00};
-  GhosttyColorRgb fg{0xFF, 0xFF, 0xFF};
-  ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &bg);
-  ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &fg);
+  ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &kDefaultBackground);
+  ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &kDefaultForeground);
 
   // libghostty's built-in default is a non-blinking cursor; blink by default
   // like the terminal apps users come from. DECSCUSR still overrides.
@@ -400,9 +404,9 @@ Java_expo_modules_libghostty_GhosttyVt_nativeSetTheme(
 
   GhosttyColorRgb rgb{};
   ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND,
-                       parseColor(env, foreground, &rgb) ? &rgb : nullptr);
+                       parseColor(env, foreground, &rgb) ? &rgb : &kDefaultForeground);
   ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND,
-                       parseColor(env, background, &rgb) ? &rgb : nullptr);
+                       parseColor(env, background, &rgb) ? &rgb : &kDefaultBackground);
   ghostty_terminal_set(session->term, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR,
                        parseColor(env, cursor, &rgb) ? &rgb : nullptr);
 

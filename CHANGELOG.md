@@ -31,6 +31,10 @@
 
 ### 🐛 Bug fixes
 
+- Android: clearing a `theme` (or passing an invalid foreground/background)
+  now restores the default black/white instead of leaving the last themed
+  colors on screen; libghostty-vt has no built-in default to fall back to.
+
 ### 💡 Others
 
 - iOS vendor bump: libghostty-spm 1.3.1 → 2.2.2026113001 (GhosttyKit from
