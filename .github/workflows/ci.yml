@@ -67,7 +67,7 @@ jobs:
           -Pandroid.enableShrinkResourcesInReleaseBuilds=true
 
   ios:
-    # Expo SDK 57's expo-modules-jsi is a swift-tools-version 6.2 package,
+    # Expo SDK 58's expo-modules-jsi is a swift-tools-version 6.2 package,
     # which needs the Xcode 26 toolchain.
     runs-on: macos-26
     steps:

@@ -21,6 +21,19 @@ class ExpoLibghosttyView: ExpoView {
     }
   }
 
+  /// Display-only mode: the terminal never takes focus or shows the keyboard,
+  /// and touches fall through to the views behind it (a parent scroll view).
+  var readOnly = false {
+    didSet {
+      guard readOnly != oldValue else { return }
+      terminalView.isUserInteractionEnabled = !readOnly
+      terminalView.accessibilityTraits = readOnly ? [.staticText] : [.allowsDirectInteraction]
+      if readOnly, terminalView.isFirstResponder {
+        terminalView.resignFirstResponder()
+      }
+    }
+  }
+
   /// Theme colors, applied through the shared controller's ghostty config —
   /// on iOS the theme is app-wide (every terminal view of the controller),
   /// unlike Android's per-view application. Colors accept ghostty config
@@ -60,7 +73,18 @@ class ExpoLibghosttyView: ExpoView {
         ])
       },
       resize: { [weak self] viewport in
-        self?.onResize(["cols": viewport.columns, "rows": viewport.rows])
+        // The session reports from the surface's thread; the display scale
+        // that turns cell pixels into points is read on the main thread.
+        DispatchQueue.main.async {
+          guard let self else { return }
+          let scale = max(self.traitCollection.displayScale, 1)
+          self.onResize([
+            "cols": viewport.columns,
+            "rows": viewport.rows,
+            "cellWidth": Double(viewport.cellWidthPixels) / scale,
+            "cellHeight": Double(viewport.cellHeightPixels) / scale,
+          ])
+        }
       }
     )
     self.session = session

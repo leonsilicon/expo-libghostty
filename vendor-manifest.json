@@ -1,15 +1,15 @@
 {
   "libghostty-spm": {
     "repo": "https://github.com/Lakr233/libghostty-spm.git",
-    "tag": "1.3.1",
+    "tag": "2.2.2026113001",
     "xcframework": {
-      "url": "https://github.com/Lakr233/libghostty-spm/releases/download/storage.1.3.1/GhosttyKit.xcframework.zip",
-      "sha256": "cfb3fbbfe1365e4c90e01969e2576b4dfa33f04975bcafd84c6368514f791fe9"
+      "url": "https://github.com/Lakr233/libghostty-spm/releases/download/upstream.4344d66ff2b8/GhosttyKit.xcframework.zip",
+      "sha256": "113a9d384005f5c6e9ab36e6cda1994ea98d28d3fb0712153b11584156f16ada"
     }
   },
-  "MSDisplayLink": {
-    "repo": "https://github.com/Lakr233/MSDisplayLink.git",
-    "tag": "2.1.0"
+  "DisplayLink": {
+    "repo": "https://github.com/Lakr233/DisplayLink.git",
+    "tag": "3.0.1"
   },
   "libghostty-vt": {
     "repo": "https://github.com/ghostty-org/ghostty.git",

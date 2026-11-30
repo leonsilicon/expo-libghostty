@@ -13,6 +13,11 @@ public class ExpoLibghosttyModule: Module {
         view.fontSize = size
       }
 
+      // Display-only: no focus, keyboard or input; touches reach the parent.
+      Prop("readOnly") { (view: ExpoLibghosttyView, readOnly: Bool?) in
+        view.readOnly = readOnly ?? false
+      }
+
       // Theme colors (ghostty config syntax); nil clears to the defaults.
       // App-wide on iOS: applied through the shared controller's config.
       Prop("theme") { (view: ExpoLibghosttyView, theme: TerminalThemeRecord?) in

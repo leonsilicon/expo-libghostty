@@ -47,7 +47,8 @@ import kotlin.math.roundToInt
  */
 internal class GhosttyTerminalView(context: Context) : View(context) {
   var onInputBytes: ((ByteArray) -> Unit)? = null
-  var onGridResize: ((cols: Int, rows: Int) -> Unit)? = null
+  /** Grid resized; cell metrics are in dp so hosts can size the view to a grid. */
+  var onGridResize: ((cols: Int, rows: Int, cellWidthDp: Float, cellHeightDp: Float) -> Unit)? = null
   var onBell: (() -> Unit)? = null
   var onTitleChange: ((title: String) -> Unit)? = null
   var onDirectoryChange: ((path: String) -> Unit)? = null
@@ -280,6 +281,26 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     }
   )
 
+  /**
+   * Display-only mode: no focus, soft keyboard or input, and touches fall
+   * through to the parent (a scroll view) instead of selecting or scrolling.
+   */
+  var readOnly = false
+    set(value) {
+      if (field == value) return
+      field = value
+      isFocusable = !value
+      isFocusableInTouchMode = !value
+      if (value) {
+        if (selectionMode) clearSelection()
+        if (hasFocus()) {
+          (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+            ?.hideSoftInputFromWindow(windowToken, 0)
+          clearFocus()
+        }
+      }
+    }
+
   init {
     isFocusable = true
     isFocusableInTouchMode = true
@@ -475,7 +496,8 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     if (changed || force || bitmap == null) {
       GhosttyVt.nativeResize(handle, cols, rows, cellWidth.roundToInt(), cellHeight)
       allocateGridBuffers()
-      onGridResize?.invoke(cols, rows)
+      val density = resources.displayMetrics.density
+      onGridResize?.invoke(cols, rows, cellWidth / density, cellHeight / density)
     }
     scheduleFrame()
   }
@@ -969,6 +991,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
   // ── Input ──
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (readOnly) return false
     if (event.actionMasked == MotionEvent.ACTION_DOWN) scroller.abortAnimation()
     scaleDetector.onTouchEvent(event)
     if (scaleDetector.isInProgress) {
@@ -1007,7 +1030,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     return gestureDetector.onTouchEvent(event) || super.onTouchEvent(event)
   }
 
-  override fun onCheckIsTextEditor(): Boolean = true
+  override fun onCheckIsTextEditor(): Boolean = !readOnly
 
   override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
     // Visible-password + no-suggestions keeps IMEs in send-as-you-type mode

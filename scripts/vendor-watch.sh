@@ -20,13 +20,14 @@ LABEL="vendor-watch"
 json() { jq -r "$1" vendor-manifest.json; }
 
 spm_pin=$(json '.["libghostty-spm"].tag')
-msdl_pin=$(json '.MSDisplayLink.tag')
+dl_pin=$(json '.DisplayLink.tag')
 vt_pin=$(json '.["libghostty-vt"].commit')
 
+# Package versions are plain semver tags (2.2.2026113001); the XCFramework
+# releases are tagged upstream.<ghostty sha> and pinned via Package.swift.
 spm_latest=$(gh api repos/Lakr233/libghostty-spm/releases --paginate \
-  --jq '[.[].tag_name | select(startswith("storage."))] | .[]' |
-  sed 's/^storage\.//' | sort -V | tail -1)
-msdl_latest=$(gh api repos/Lakr233/MSDisplayLink/tags --jq '.[].name' | sort -V | tail -1)
+  --jq '.[].tag_name | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -V | tail -1)
+dl_latest=$(gh api repos/Lakr233/DisplayLink/tags --jq '.[].name' | sort -V | tail -1)
 vt_ahead=$(gh api "repos/ghostty-org/ghostty/compare/${vt_pin}...HEAD" --jq '.ahead_by')
 
 drift=false
@@ -34,11 +35,11 @@ lines=()
 
 if [[ "$spm_pin" != "$spm_latest" ]]; then
   drift=true
-  lines+=("| libghostty-spm | \`$spm_pin\` | \`$spm_latest\` | \`pnpm sync-vendor\` after bumping the tag, then update the \`storage.$spm_latest\` XCFramework url + sha256 |")
+  lines+=("| libghostty-spm | \`$spm_pin\` | \`$spm_latest\` | bump the tag, then \`pnpm sync-vendor\` (it also pins the XCFramework url + sha256) |")
 fi
-if [[ "$msdl_pin" != "$msdl_latest" ]]; then
+if [[ "$dl_pin" != "$dl_latest" ]]; then
   drift=true
-  lines+=("| MSDisplayLink | \`$msdl_pin\` | \`$msdl_latest\` | \`pnpm sync-vendor\` after bumping the tag |")
+  lines+=("| DisplayLink | \`$dl_pin\` | \`$dl_latest\` | \`pnpm sync-vendor\` after bumping the tag |")
 fi
 if (( vt_ahead >= GHOSTTY_AHEAD_THRESHOLD )); then
   drift=true
@@ -48,7 +49,7 @@ fi
 existing=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
 
 if [[ "$drift" == false ]]; then
-  echo "All vendor pins current (libghostty-spm $spm_pin, MSDisplayLink $msdl_pin, ghostty +$vt_ahead)."
+  echo "All vendor pins current (libghostty-spm $spm_pin, DisplayLink $dl_pin, ghostty +$vt_ahead)."
   if [[ -n "$existing" && -z "${DRY_RUN:-}" ]]; then
     gh issue close "$existing" --comment "All vendor pins are current again."
   fi

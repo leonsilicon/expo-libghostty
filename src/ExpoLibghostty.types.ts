@@ -12,6 +12,13 @@ export type TerminalResizeEvent = {
   /** New grid size in cells. */
   cols: number;
   rows: number;
+  /**
+   * Size of one cell in density-independent units (points on iOS, dp on
+   * Android). With `cols`/`rows` and the view's layout size, a host can size
+   * the view to fit a given grid exactly.
+   */
+  cellWidth: number;
+  cellHeight: number;
 };
 
 export type TerminalTitleEvent = {
@@ -71,6 +78,13 @@ export type TerminalViewProps = {
    * pass undefined fields to keep ghostty's defaults.
    */
   theme?: TerminalTheme;
+  /**
+   * Display-only terminal (default false): it never takes focus or shows
+   * the keyboard, emits no `onInput`, and passes touches through to the
+   * views behind it — put it in a ScrollView to pan a grid larger than the
+   * screen.
+   */
+  readOnly?: boolean;
   /** User keyboard/IME input to forward to the PTY. */
   onInput?: (event: { nativeEvent: TerminalInputEvent }) => void;
   /** Grid resized (layout, rotation, font change); forward to the PTY. */

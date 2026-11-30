@@ -1,9 +1,13 @@
 # expo-libghostty
 
-[![npm](https://img.shields.io/npm/v/expo-libghostty)](https://www.npmjs.com/package/expo-libghostty)
-[![Release](https://github.com/arcboxlabs/expo-libghostty/actions/workflows/release.yml/badge.svg)](https://github.com/arcboxlabs/expo-libghostty/actions/workflows/release.yml)
-[![license](https://img.shields.io/npm/l/expo-libghostty)](./LICENSE)
+[![CI](https://github.com/leonsilicon/expo-libghostty/actions/workflows/ci.yml/badge.svg)](https://github.com/leonsilicon/expo-libghostty/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 ![platforms](https://img.shields.io/badge/platforms-iOS%2016.4%2B%20%7C%20Android-4630EB)
+
+> Fork of [arcboxlabs/expo-libghostty](https://github.com/arcboxlabs/expo-libghostty)
+> kept current for Expo SDK 58: libghostty-spm 2.2, DisplayLink 3,
+> libghostty-vt 1.0, plus a `readOnly` mode and cell metrics on resize for
+> display-only terminals. Releases are GitHub release tarballs, not npm.
 
 Ghostty terminal view for Expo / React Native, powered by
 [libghostty](https://ghostty.org) — on iOS via
@@ -24,19 +28,22 @@ Canvas renderer.
 - Bring-your-own PTY: the view only renders bytes and reports input/resizes —
   transport and session lifecycle stay on your side
 
-**Platforms:** iOS 16.4+ and Android (arm64-v8a / x86_64; Expo SDK 57).
+**Platforms:** iOS 16.4+ and Android (arm64-v8a / x86_64; Expo SDK 58).
 Web is not supported.
 
 ## Install
 
+Install the release tarball by URL:
+
 ```sh
-npx expo install expo-libghostty
+npm install https://github.com/leonsilicon/expo-libghostty/releases/download/v0.9.0/expo-libghostty-0.9.0.tgz
 ```
 
 The prebuilt `GhosttyKit.xcframework` (~50 MB, iOS) and Android
 `libghostty-vt` static libraries are downloaded checksum-pinned by a
-`postinstall` script. pnpm blocks dependency build scripts by default —
-allow it in `pnpm-workspace.yaml`:
+`postinstall` script. Bun runs it only for packages listed in
+`trustedDependencies` (add `"expo-libghostty"`), and pnpm blocks dependency
+build scripts by default — allow it in `pnpm-workspace.yaml`:
 
 ```yaml
 allowBuilds:
@@ -76,9 +83,10 @@ export function Terminal({ pty }) {
 | `<TerminalView>` prop | Description                                                                                                                         |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `fontSize`            | Base font size in density-independent units (default 14, clamped 4–64); pinch-to-zoom steps from it. Android applies changes live (the grid reflows); iOS rebuilds the surface on change, resetting the grid — set it before mounting. |
+| `readOnly`            | Display-only terminal (default `false`): never takes focus or shows the keyboard, emits no `onInput`, and passes touches through to the views behind it — wrap it in a `ScrollView` to pan a grid larger than the screen. |
 | `theme`               | Terminal colors: `background`, `foreground`, `cursorColor`, `selectionBackground`, `selectionForeground`, and `palette` (overrides by index, 0–255). Values use ghostty config syntax (hex or X11 names); invalid values are ignored with a warning. Android applies the theme per view; on iOS it is app-wide. |
 | `onInput`             | User keyboard/IME input to forward to the PTY. `nativeEvent.data` is base64 bytes; `nativeEvent.text` is the same decoded as UTF-8. |
-| `onResize`            | Grid resized (layout, rotation, font change). Forward `nativeEvent.cols` / `nativeEvent.rows` to the PTY.                           |
+| `onResize`            | Grid resized (layout, rotation, font change). Forward `nativeEvent.cols` / `nativeEvent.rows` to the PTY. `nativeEvent.cellWidth` / `cellHeight` give one cell's size in points (iOS) or dp (Android), so a host can size the view to fit a given grid. |
 | `onBell`              | BEL received (0x07).                                                                                                                |
 | `onTitleChange`       | Title set via OSC 0/2; `nativeEvent.title`.                                                                                          |
 | `onDirectoryChange`   | Working directory reported via OSC 7/9/1337; `nativeEvent.path` is passed through as sent (OSC 7 is a `file://` URI). Android only for now — the upstream iOS in-memory surface does not emit pwd actions. |
@@ -114,10 +122,14 @@ where the platforms do:
 ## Vendoring
 
 Expo autolinking cannot consume Swift packages, so the pure-Swift layers of
-libghostty-spm (`GhosttyKit`, `GhosttyTerminal`) and `MSDisplayLink` are
+libghostty-spm (`GhosttyKit`, `GhosttyTerminal`) and `DisplayLink` are
 vendored under `ios/vendor/` as CocoaPods mirroring the upstream SPM products
-(all MIT, licenses included). `vendor-manifest.json` pins the upstream tags
-and the XCFramework checksum; `pnpm sync-vendor` re-syncs. A daily
+(all MIT, licenses included), built in Swift 6 mode with the upcoming
+features upstream enables. GhosttyTerminal's resources (localized menu
+strings, shell integration, terminfo) ship as a `GhosttyTerminal.bundle`;
+`ios/shims/` supplies the `Bundle.module` accessor SwiftPM would generate.
+`vendor-manifest.json` pins the upstream tags and the XCFramework checksum;
+`pnpm sync-vendor` re-syncs both from the pinned tag's `Package.swift`. A daily
 `vendor-watch` workflow compares every pin against upstream and keeps a
 drift issue open while any is behind. Once React Native supports SPM
 dependencies this layer disappears in favor of the upstream package.
@@ -161,12 +173,12 @@ change rebuilds the terminal surface on iOS; set it before mounting. Android
 applies it live (the grid reflows in place).
 
 **Contributing: the example iOS build dies with `Could not resolve package
-dependencies`.** Expo SDK 57's `expo-modules-jsi` is a
+dependencies`.** Expo SDK 58's `expo-modules-jsi` is a
 `swift-tools-version: 6.2` package — building the example needs the
 Xcode 26 toolchain (CI uses `macos-26`).
 
 ## License
 
 MIT © [ArcBox, Inc.](./LICENSE) Vendored components (libghostty,
-libghostty-spm, MSDisplayLink) are MIT-licensed by their respective authors;
+libghostty-spm, DisplayLink) are MIT-licensed by their respective authors;
 their licenses ship alongside the vendored sources.

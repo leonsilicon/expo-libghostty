@@ -1,6 +1,6 @@
 {
   "name": "expo-libghostty",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Ghostty terminal view for Expo / React Native, powered by libghostty",
   "main": "build/index.js",
   "types": "build/index.d.ts",
@@ -23,23 +23,23 @@
     "ghostty",
     "libghostty"
   ],
-  "repository": "https://github.com/arcboxlabs/expo-libghostty",
+  "repository": "https://github.com/leonsilicon/expo-libghostty",
   "bugs": {
-    "url": "https://github.com/arcboxlabs/expo-libghostty/issues"
+    "url": "https://github.com/leonsilicon/expo-libghostty/issues"
   },
   "author": "AprilNEA <github@sku.moe> (https://github.com/AprilNEA)",
   "license": "MIT",
-  "homepage": "https://github.com/arcboxlabs/expo-libghostty#readme",
+  "homepage": "https://github.com/leonsilicon/expo-libghostty#readme",
   "devDependencies": {
-    "@types/react": "~19.2.2",
+    "@types/react": "~19.2.17",
     "eslint": "~9.39.4",
     "eslint-config-universe": "^15.0.3",
-    "expo": "^57.0.5",
+    "expo": "^58.1.0",
     "jsdom": "^29.1.1",
     "prettier": "^3.0.0",
-    "react": "^19.2.3",
-    "react-dom": "19.2.3",
-    "react-native": "0.86.0",
+    "react": "^19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.1",
     "typescript": "^5.9.2",
     "vitest": "^4.1.10"
   },

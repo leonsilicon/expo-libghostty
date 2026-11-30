@@ -1,14 +1,17 @@
 name: Release
 
+# The fork does not publish to npm (the name belongs to upstream). A version
+# tag packs the module and attaches the tarball to a GitHub release, which
+# consumers install by URL:
+#   https://github.com/leonsilicon/expo-libghostty/releases/download/v<version>/expo-libghostty-<version>.tgz
+
 on:
   push:
     tags:
       - 'v*.*.*'
 
 permissions:
-  contents: read
-  # npm trusted publishing (OIDC) — no NPM_TOKEN secret.
-  id-token: write
+  contents: write
 
 jobs:
   publish:
@@ -23,10 +26,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-          registry-url: https://registry.npmjs.org
-
-      # Trusted publishing requires npm >= 11.5.1.
-      - run: npm install -g npm@latest
 
       - name: Check tag matches package version
         run: |
@@ -39,8 +38,22 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm exec tsc --noEmit
+      - run: pnpm test
       - run: pnpm clean && pnpm build
 
-      # Auth comes from the trusted publisher configured on npmjs.com
-      # (GitHub Actions / arcboxlabs/expo-libghostty / release.yml).
-      - run: npm publish
+      # postinstall fetched the native binaries into ios/vendor/Frameworks and
+      # android/vendor; .npmignore keeps them out so consumers fetch them
+      # checksum-pinned at install time instead.
+      - name: Pack and attach to a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tarball=$(npm pack --silent)
+          tar -tzf "$tarball" | grep -E '^package/(ios/vendor/Frameworks|android/vendor)/' && {
+            echo "native binaries leaked into $tarball" >&2
+            exit 1
+          }
+          shasum -a 256 "$tarball"
+          gh release create "$GITHUB_REF_NAME" "$tarball" \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
+            --notes "Install: https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$tarball"

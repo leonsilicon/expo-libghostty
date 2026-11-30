@@ -4,8 +4,17 @@
 
 ### 🛠 Breaking changes
 
+- Expo SDK 58 / React Native 0.88 (devDependencies and the example app).
+- iOS: the vendored `MSDisplayLink` pod is now `DisplayLink` (upstream
+  renamed it at 3.0); Podfile.lock entries change accordingly.
+
 ### 🎉 New features
 
+- `readOnly` prop on both platforms for display-only terminals: no focus,
+  keyboard, accessory bar or `onInput`, and touches pass through to the
+  parent so a `ScrollView` can pan a grid larger than the screen.
+- `onResize` also reports `cellWidth` / `cellHeight` in points (iOS) or dp
+  (Android), so a host can size the view to fit a given grid.
 - Terminal effect events: `onBell` (BEL) and `onTitleChange` (OSC 0/2) on
   both platforms, plus `onDirectoryChange` (OSC 7/9/1337, value passed
   through as sent) on Android — the upstream iOS in-memory surface does not
@@ -22,6 +31,14 @@
 
 ### 💡 Others
 
+- iOS vendor bump: libghostty-spm 1.3.1 → 2.2.2026113001 (GhosttyKit from
+  ghostty 4344d66ff2b8) and DisplayLink 2.1.0 → 3.0.1. The vendored pods
+  build in Swift 6 mode with upstream's upcoming features, GhosttyTerminal
+  ships its resources as `GhosttyTerminal.bundle` through a CocoaPods
+  `Bundle.module` shim, and its privacy manifest declares file-timestamp
+  access (C617.1) for the new file staging. `sync-vendor.sh` now pins the
+  XCFramework url + checksum from the tag's `Package.swift`.
+- Releases are GitHub release tarballs (`release.yml`) instead of npm.
 - First automated test suites: vitest covers the TerminalView imperative
   queue (the 0.8.1 mount-race contract), and JUnit covers the Android
   snapshot wire format, cell color resolution, and the sticky-modifier state

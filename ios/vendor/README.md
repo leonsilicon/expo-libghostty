@@ -5,9 +5,10 @@ Synced by `scripts/sync-vendor.sh` from the tags pinned in
 
 | Directory | Upstream | Tag |
 | --- | --- | --- |
-| `GhosttyKit/`, `GhosttyTerminal/` | https://github.com/Lakr233/libghostty-spm.git | 1.3.1 |
-| `MSDisplayLink/` | https://github.com/Lakr233/MSDisplayLink.git | 2.1.0 |
+| `GhosttyKit/`, `GhosttyTerminal/` | https://github.com/Lakr233/libghostty-spm.git | 2.2.2026113001 |
+| `DisplayLink/` | https://github.com/Lakr233/DisplayLink.git | 3.0.1 |
 
-Licenses: `LICENSE-libghostty-spm.txt`, `LICENSE-MSDisplayLink.txt` (both MIT).
+Licenses: `LICENSE-libghostty-spm.txt`, `LICENSE-DisplayLink.txt` (both MIT).
 The `Frameworks/` directory is populated at install time by
-`scripts/download-xcframework.mjs` and is not committed.
+`scripts/download-xcframework.mjs` and is not committed. CocoaPods-only
+glue (such as the resource bundle lookup) lives in `ios/shims/`.

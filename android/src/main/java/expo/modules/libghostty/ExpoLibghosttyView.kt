@@ -32,8 +32,15 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
         )
       )
     }
-    view.onGridResize = { cols, rows ->
-      onResize(mapOf("cols" to cols, "rows" to rows))
+    view.onGridResize = { cols, rows, cellWidth, cellHeight ->
+      onResize(
+        mapOf(
+          "cols" to cols,
+          "rows" to rows,
+          "cellWidth" to cellWidth.toDouble(),
+          "cellHeight" to cellHeight.toDouble()
+        )
+      )
     }
     view.onBell = { onBell(emptyMap()) }
     view.onTitleChange = { title -> onTitleChange(mapOf("title" to title)) }
@@ -62,7 +69,7 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
   }
 
   private fun syncAccessoryBar(insets: WindowInsetsCompat) {
-    val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
+    val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime()) && !terminal.readOnly
     accessoryBar.visibility = if (imeVisible) VISIBLE else GONE
     // Edge-to-edge windows don't resize for the keyboard — it just covers us.
     // Pad our bottom by the covered amount so the bar sits above the IME and
@@ -83,6 +90,15 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
     super.onSizeChanged(w, h, oldw, oldh)
     val rootInsets = rootWindowInsets ?: return
     syncAccessoryBar(WindowInsetsCompat.toWindowInsetsCompat(rootInsets, this))
+  }
+
+  /** Display-only: no focus, keyboard or input; touches reach the parent. */
+  fun setReadOnly(readOnly: Boolean) {
+    terminal.readOnly = readOnly
+    if (readOnly && accessoryBar.visibility != GONE) {
+      accessoryBar.visibility = GONE
+      requestLayout()
+    }
   }
 
   /** Base font size in dp; applied live (the grid reflows in place). */

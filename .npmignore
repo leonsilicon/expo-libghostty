@@ -8,8 +8,11 @@
 /android/build/
 /example/
 
-# Fetched at install time by scripts/download-xcframework.mjs
+# Fetched at install time by scripts/download-xcframework.mjs and
+# scripts/download-android-libs.mjs
 /ios/vendor/Frameworks/
+/android/vendor/
+/android/.cxx/
 
 # Repo tooling, useless to consumers
 /.envrc
