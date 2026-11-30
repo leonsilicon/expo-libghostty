@@ -15,6 +15,8 @@
   parent so a `ScrollView` can pan a grid larger than the screen.
 - `onResize` also reports `cellWidth` / `cellHeight` in points (iOS) or dp
   (Android), so a host can size the view to fit a given grid.
+- `TerminalViewProps` accepts the standard `ViewProps` (`onLayout`, `testID`,
+  accessibility props…), which already reached the native view.
 - Terminal effect events: `onBell` (BEL) and `onTitleChange` (OSC 0/2) on
   both platforms, plus `onDirectoryChange` (OSC 7/9/1337, value passed
   through as sent) on Android — the upstream iOS in-memory surface does not

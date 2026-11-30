@@ -1,5 +1,5 @@
 import type { Ref } from 'react';
-import type { StyleProp, ViewStyle } from 'react-native';
+import type { ViewProps } from 'react-native';
 
 export type TerminalInputEvent = {
   /** Base64-encoded bytes typed by the user; forward to the PTY. */
@@ -64,7 +64,11 @@ export type TerminalTheme = {
   palette?: (string | null)[];
 };
 
-export type TerminalViewProps = {
+/**
+ * Standard view props (`style`, `onLayout`, `testID`, accessibility props…)
+ * reach the native view.
+ */
+export type TerminalViewProps = Omit<ViewProps, 'children'> & {
   /**
    * Base font size in density-independent units (default 14, clamped to
    * 4–64); pinch-to-zoom steps from this value. Android applies changes
@@ -99,5 +103,4 @@ export type TerminalViewProps = {
    */
   onDirectoryChange?: (event: { nativeEvent: TerminalDirectoryEvent }) => void;
   ref?: Ref<TerminalViewRef>;
-  style?: StyleProp<ViewStyle>;
 };
