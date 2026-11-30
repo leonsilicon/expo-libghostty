@@ -13,6 +13,7 @@
   },
   "libghostty-vt": {
     "repo": "https://github.com/ghostty-org/ghostty.git",
+    "tag": "vt-1.0.2",
     "commit": "573c4a21e02311ae87844af26b6a7a179f82858e",
     "android": {
       "url": "https://github.com/leonsilicon/expo-libghostty/releases/download/storage.libghostty-vt.573c4a21e023.r1/libghostty-vt-android-573c4a21e023-r1.tar.gz",

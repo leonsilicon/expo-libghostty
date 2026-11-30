@@ -2,6 +2,8 @@
 
 ## Unpublished
 
+## 0.9.0 — 2026-11-30
+
 ### 🛠 Breaking changes
 
 - Expo SDK 58 / React Native 0.88 (devDependencies and the example app).
@@ -45,6 +47,9 @@
   access (C617.1) for the new file staging. `sync-vendor.sh` now pins the
   XCFramework url + checksum from the tag's `Package.swift`.
 - Releases are GitHub release tarballs (`release.yml`) instead of npm.
+- The vendor watch follows libghostty-spm's semver releases, DisplayLink's
+  tags and libghostty-vt's `vt-*` releases (`vendor-manifest.json` pins the
+  tag), instead of counting commits behind ghostty's main branch.
 - Android vendor bump: libghostty-vt from ghostty `b0947378349e` (pre-1.0
   C API) to the `vt-1.0.2` release (stable libghostty-vt 1.0 C API), built
   with Zig 0.17.1 + NDK r27. The JNI shim is ported to the 1.0 API; the

@@ -12,23 +12,22 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# ghostty is tip-based and very active; only nag once the pin is this many
-# commits behind (the vt C ABI rarely moves, so distance is just a heuristic).
-GHOSTTY_AHEAD_THRESHOLD=${GHOSTTY_AHEAD_THRESHOLD:-150}
 LABEL="vendor-watch"
 
 json() { jq -r "$1" vendor-manifest.json; }
 
 spm_pin=$(json '.["libghostty-spm"].tag')
 dl_pin=$(json '.DisplayLink.tag')
-vt_pin=$(json '.["libghostty-vt"].commit')
+vt_pin=$(json '.["libghostty-vt"].tag')
 
 # Package versions are plain semver tags (2.2.2026113001); the XCFramework
 # releases are tagged upstream.<ghostty sha> and pinned via Package.swift.
 spm_latest=$(gh api repos/Lakr233/libghostty-spm/releases --paginate \
   --jq '.[].tag_name | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -V | tail -1)
 dl_latest=$(gh api repos/Lakr233/DisplayLink/tags --jq '.[].name' | sort -V | tail -1)
-vt_ahead=$(gh api "repos/ghostty-org/ghostty/compare/${vt_pin}...HEAD" --jq '.ahead_by')
+# libghostty-vt has stable C API releases, tagged vt-<semver>.
+vt_latest=vt-$(gh api repos/ghostty-org/ghostty/tags --paginate \
+  --jq '.[].name | select(startswith("vt-")) | ltrimstr("vt-")' | sort -V | tail -1)
 
 drift=false
 lines=()
@@ -41,15 +40,15 @@ if [[ "$dl_pin" != "$dl_latest" ]]; then
   drift=true
   lines+=("| DisplayLink | \`$dl_pin\` | \`$dl_latest\` | \`pnpm sync-vendor\` after bumping the tag |")
 fi
-if (( vt_ahead >= GHOSTTY_AHEAD_THRESHOLD )); then
+if [[ "$vt_pin" != "$vt_latest" ]]; then
   drift=true
-  lines+=("| libghostty-vt | \`${vt_pin:0:12}\` | $vt_ahead commits behind | run \`build-android-libs.yml\` for the new commit, then update the release url + sha256 |")
+  lines+=("| libghostty-vt | \`$vt_pin\` | \`$vt_latest\` | run \`build-android-libs.yml\` for the tag's commit, then update the tag, commit, release url + sha256 |")
 fi
 
 existing=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
 
 if [[ "$drift" == false ]]; then
-  echo "All vendor pins current (libghostty-spm $spm_pin, DisplayLink $dl_pin, ghostty +$vt_ahead)."
+  echo "All vendor pins current (libghostty-spm $spm_pin, DisplayLink $dl_pin, libghostty-vt $vt_pin)."
   if [[ -n "$existing" && -z "${DRY_RUN:-}" ]]; then
     gh issue close "$existing" --comment "All vendor pins are current again."
   fi
@@ -63,8 +62,6 @@ The daily vendor watch found pins behind their upstreams.
 | Component | Pinned | Latest | Bump path |
 | --- | --- | --- | --- |
 $(printf '%s\n' "${lines[@]}")
-
-ghostty (libghostty-vt) is $vt_ahead commits ahead of the pin overall.
 
 Vendoring notes live in \`vendor-manifest.json\` and \`ios/vendor/README.md\`;
 after any bump, CI must pass (iOS simulator build + android R8 release +
