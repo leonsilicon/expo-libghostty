@@ -5,14 +5,15 @@
 //
 // The tarball is produced by CI (see .github/workflows) and contains:
 //   include/ghostty/**  arm64-v8a/libghostty-vt.a  x86_64/libghostty-vt.a
-//   fonts/SymbolsNerdFontMono-Regular.ttf (AAR asset for PUA glyph cells)
+//   fonts/SymbolsNerdFontMono-Regular.ttf (AAR asset for PUA glyph cells, moved to
+//   assets/expo-libghostty/)
 //
 // When vendor-manifest.json has no `libghostty-vt` entry yet (pre-release
 // checkouts), this script is a no-op so installs don't fail.
 
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +24,18 @@ const android = manifest['libghostty-vt']?.android;
 
 const vendorDir = join(root, 'android', 'vendor');
 const stampFile = join(vendorDir, '.checksum');
+// The AAR's assets (android/build.gradle), under expo-libghostty/ so the font never replaces an
+// app's or another library's asset of the same name.
+const assetsDir = join(vendorDir, 'assets', 'expo-libghostty');
+
+/** Moves the tarball's fonts/ into the namespaced asset folder. */
+async function layoutAssets() {
+  const fonts = join(vendorDir, 'fonts');
+  if (!existsSync(fonts)) return;
+  await mkdir(assetsDir, { recursive: true });
+  for (const name of await readdir(fonts)) await rename(join(fonts, name), join(assetsDir, name));
+  await rm(fonts, { recursive: true, force: true });
+}
 
 if (!android) {
   if (existsSync(vendorDir)) {
@@ -38,6 +51,7 @@ const { url, sha256 } = android;
 if (existsSync(vendorDir) && existsSync(stampFile)) {
   const stamp = (await readFile(stampFile, 'utf8')).trim();
   if (stamp === sha256) {
+    await layoutAssets();
     console.log('[expo-libghostty] android libghostty-vt up to date');
     process.exit(0);
   }
@@ -59,5 +73,6 @@ const tarPath = join(vendorDir, 'libghostty-vt-android.tar.gz');
 await writeFile(tarPath, tarball);
 execFileSync('tar', ['-xzf', tarPath, '-C', vendorDir]);
 await rm(tarPath);
+await layoutAssets();
 await writeFile(stampFile, `${sha256}\n`);
 console.log('[expo-libghostty] android libghostty-vt ready');

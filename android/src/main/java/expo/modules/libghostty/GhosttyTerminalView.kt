@@ -1123,7 +1123,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     const val INITIAL_ROWS = 24
     const val MAX_SCROLLBACK = 10_000L
     const val BLINK_INTERVAL_MS = 600L
-    const val SYMBOLS_FONT_ASSET = "SymbolsNerdFontMono-Regular.ttf"
+    const val SYMBOLS_FONT_ASSET = "expo-libghostty/SymbolsNerdFontMono-Regular.ttf"
 
     // Nerd Font glyph ranges: BMP private-use area plus the supplementary
     // private-use planes (material icons live at U+F0000+ since v3).

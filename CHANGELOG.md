@@ -22,6 +22,14 @@
   platforms ignore it.
 - `ghostty-web` is a dependency; native bundles never import it.
 
+### 🐛 Bug fixes
+
+- Android: the bundled Symbols Nerd Font Mono ships as the asset
+  `expo-libghostty/SymbolsNerdFontMono-Regular.ttf` (the postinstall script
+  moves it to `android/vendor/assets/expo-libghostty/`). As
+  `SymbolsNerdFontMono-Regular.ttf` at the asset root it silently replaced an
+  app's own asset of that name, such as a newer copy of the same font.
+
 ### 💡 Others
 
 - vitest covers the web view (with ghostty-web stubbed) and the escape

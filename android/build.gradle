@@ -30,8 +30,9 @@ android {
   sourceSets {
     main {
       // Symbols Nerd Font Mono, fetched with the vendor tarball (too large
-      // for the repo's added-file cap); ships in the AAR as an asset.
-      assets.srcDirs += "vendor/fonts"
+      // for the repo's added-file cap); ships in the AAR as an asset under
+      // expo-libghostty/, so it never replaces an app's asset of the same name.
+      assets.srcDirs += "vendor/assets"
     }
   }
 }
