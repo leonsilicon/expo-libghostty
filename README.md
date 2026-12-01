@@ -42,7 +42,7 @@ web through React Native Web.
 Install the release tarball by URL:
 
 ```sh
-npm install https://github.com/leonsilicon/expo-libghostty/releases/download/v0.10.0/expo-libghostty-0.10.0.tgz
+npm install https://github.com/leonsilicon/expo-libghostty/releases/download/v0.11.0/expo-libghostty-0.11.0.tgz
 ```
 
 The prebuilt `GhosttyKit.xcframework` (~50 MB, iOS) and Android
