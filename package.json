@@ -1,7 +1,7 @@
 {
   "name": "expo-libghostty",
-  "version": "0.9.0",
-  "description": "Ghostty terminal view for Expo / React Native, powered by libghostty",
+  "version": "0.10.0",
+  "description": "Ghostty terminal view for Expo / React Native (iOS, Android and web), powered by libghostty",
   "main": "build/index.js",
   "types": "build/index.d.ts",
   "scripts": {
@@ -47,5 +47,8 @@
     "expo": "*",
     "react": "*",
     "react-native": "*"
+  },
+  "dependencies": {
+    "ghostty-web": "0.4.0"
   }
 }

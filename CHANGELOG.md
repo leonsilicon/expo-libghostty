@@ -2,6 +2,31 @@
 
 ## Unpublished
 
+### 🎉 New features
+
+- Web support: `TerminalView` renders with
+  [ghostty-web](https://github.com/coder/ghostty-web) 0.4 (libghostty-vt in
+  WebAssembly on a 2D canvas) under React Native Web, behind the same props
+  and ref. The grid fits the view in whole cells and `onResize` reports the
+  cell size in CSS pixels; `fontSize` applies live; `theme` applies per view
+  (ANSI palette 0–15 only, and a change redraws the last 1 MiB of output in
+  a new grid); `readOnly` makes the terminal inert and lets pointer events
+  through to the views behind; imperative calls queue until the first grid
+  size, as on native. ghostty-web does not report bells, titles, working
+  directories or DECSCUSR cursor shapes, so the view reads them from the
+  output itself (`onBell`, `onTitleChange`, `onDirectoryChange`). No
+  pinch-to-zoom or accessory bar on the web.
+- `setTerminalWasmUrl(url)` points the web view at a served
+  `ghostty-vt.wasm` (for a Content Security Policy that blocks `data:`
+  fetches); by default it loads the copy embedded in ghostty-web. Native
+  platforms ignore it.
+- `ghostty-web` is a dependency; native bundles never import it.
+
+### 💡 Others
+
+- vitest covers the web view (with ghostty-web stubbed) and the escape
+  scanner behind its terminal events.
+
 ## 0.9.0 — 2026-11-30
 
 ### 🛠 Breaking changes

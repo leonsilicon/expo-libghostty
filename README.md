@@ -2,20 +2,23 @@
 
 [![CI](https://github.com/leonsilicon/expo-libghostty/actions/workflows/ci.yml/badge.svg)](https://github.com/leonsilicon/expo-libghostty/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
-![platforms](https://img.shields.io/badge/platforms-iOS%2016.4%2B%20%7C%20Android-4630EB)
+![platforms](https://img.shields.io/badge/platforms-iOS%2016.4%2B%20%7C%20Android%20%7C%20Web-4630EB)
 
 > Fork of [arcboxlabs/expo-libghostty](https://github.com/arcboxlabs/expo-libghostty)
 > kept current for Expo SDK 58: libghostty-spm 2.2, DisplayLink 3,
 > libghostty-vt 1.0, plus a `readOnly` mode and cell metrics on resize for
-> display-only terminals. Releases are GitHub release tarballs, not npm.
+> display-only terminals, and a web view. Releases are GitHub release
+> tarballs, not npm.
 
 Ghostty terminal view for Expo / React Native, powered by
 [libghostty](https://ghostty.org) — on iOS via
 [Lakr233/libghostty-spm](https://github.com/Lakr233/libghostty-spm), on
 Android via [libghostty-vt](https://github.com/ghostty-org/ghostty) with a
-Canvas renderer.
+Canvas renderer, and on the web via
+[ghostty-web](https://github.com/coder/ghostty-web) (libghostty-vt compiled
+to WebAssembly, drawn on a canvas).
 
-- Real VT parsing from ghostty's core on both platforms
+- Real VT parsing from ghostty's core on every platform
 - Theming (background/foreground/cursor/selection + 256-color palette) and
   font size, with pinch-to-zoom
 - iOS: GPU (Metal) rendering, CJK IME, keyboard accessory bar with sticky
@@ -25,18 +28,21 @@ Canvas renderer.
   private-use glyphs), IME text input, hardware keys via ghostty's key
   encoder, keyboard accessory bar with sticky modifiers, touch selection
   with clipboard, inertial scrollback with indicator, cursor blink
+- Web (React Native Web): ghostty-web's canvas renderer, keyboard and IME
+  input through ghostty's key encoder, mouse selection with clipboard,
+  wheel scrollback
 - Bring-your-own PTY: the view only renders bytes and reports input/resizes —
   transport and session lifecycle stay on your side
 
-**Platforms:** iOS 16.4+ and Android (arm64-v8a / x86_64; Expo SDK 58).
-Web is not supported.
+**Platforms:** iOS 16.4+, Android (arm64-v8a / x86_64; Expo SDK 58), and the
+web through React Native Web.
 
 ## Install
 
 Install the release tarball by URL:
 
 ```sh
-npm install https://github.com/leonsilicon/expo-libghostty/releases/download/v0.9.0/expo-libghostty-0.9.0.tgz
+npm install https://github.com/leonsilicon/expo-libghostty/releases/download/v0.10.0/expo-libghostty-0.10.0.tgz
 ```
 
 The prebuilt `GhosttyKit.xcframework` (~50 MB, iOS) and Android
@@ -82,14 +88,14 @@ export function Terminal({ pty }) {
 
 | `<TerminalView>` prop | Description                                                                                                                         |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `fontSize`            | Base font size in density-independent units (default 14, clamped 4–64); pinch-to-zoom steps from it. Android applies changes live (the grid reflows); iOS rebuilds the surface on change, resetting the grid — set it before mounting. |
+| `fontSize`            | Base font size in density-independent units (default 14, clamped 4–64); pinch-to-zoom steps from it. Android and the web apply changes live (the grid reflows); iOS rebuilds the surface on change, resetting the grid — set it before mounting. |
 | `readOnly`            | Display-only terminal (default `false`): never takes focus or shows the keyboard, emits no `onInput`, and passes touches through to the views behind it — wrap it in a `ScrollView` to pan a grid larger than the screen. |
-| `theme`               | Terminal colors: `background`, `foreground`, `cursorColor`, `selectionBackground`, `selectionForeground`, and `palette` (overrides by index, 0–255). Values use ghostty config syntax (hex or X11 names); invalid values are ignored with a warning. Android applies the theme per view; on iOS it is app-wide. |
+| `theme`               | Terminal colors: `background`, `foreground`, `cursorColor`, `selectionBackground`, `selectionForeground`, and `palette` (overrides by index, 0–255; 0–15 on the web). Values use ghostty config syntax (hex or X11 names); invalid values are ignored with a warning. Android and the web apply the theme per view; on iOS it is app-wide. |
 | `onInput`             | User keyboard/IME input to forward to the PTY. `nativeEvent.data` is base64 bytes; `nativeEvent.text` is the same decoded as UTF-8. |
-| `onResize`            | Grid resized (layout, rotation, font change). Forward `nativeEvent.cols` / `nativeEvent.rows` to the PTY. `nativeEvent.cellWidth` / `cellHeight` give one cell's size in points (iOS) or dp (Android), so a host can size the view to fit a given grid. |
+| `onResize`            | Grid resized (layout, rotation, font change). Forward `nativeEvent.cols` / `nativeEvent.rows` to the PTY. `nativeEvent.cellWidth` / `cellHeight` give one cell's size in points (iOS), dp (Android) or CSS pixels (web), so a host can size the view to fit a given grid. |
 | `onBell`              | BEL received (0x07).                                                                                                                |
 | `onTitleChange`       | Title set via OSC 0/2; `nativeEvent.title`.                                                                                          |
-| `onDirectoryChange`   | Working directory reported via OSC 7/9/1337; `nativeEvent.path` is passed through as sent (OSC 7 is a `file://` URI). Android only for now — the upstream iOS in-memory surface does not emit pwd actions. |
+| `onDirectoryChange`   | Working directory reported via OSC 7/9/1337; `nativeEvent.path` is passed through as sent (OSC 7 is a `file://` URI). Android and web only for now — the upstream iOS in-memory surface does not emit pwd actions. |
 | `ref`                 | Imperative handle (`TerminalViewRef`), methods below.                                                                               |
 
 | Ref method         | Description                                            |
@@ -98,26 +104,36 @@ export function Terminal({ pty }) {
 | `writeText(text)`  | Feed PTY output as UTF-8 text, for string-based wires. |
 | `finish(exitCode)` | Mark the underlying PTY as exited.                     |
 
+| Function                  | Description |
+| ------------------------- | ----------- |
+| `setTerminalWasmUrl(url)` | Web only: where to load ghostty-web's `ghostty-vt.wasm` from (a URL `fetch` accepts; relative URLs resolve against the document). Call it before the first view mounts. By default the view loads the copy ghostty-web embeds in its JavaScript as a `data:` URL; serve the file yourself (copy `node_modules/ghostty-web/ghostty-vt.wasm` into your public folder) when a Content Security Policy blocks `data:` fetches, or to let the browser cache it. Native platforms ignore it. |
+
 ### Platform parity
 
-The JS contract is identical on both platforms; native behavior differs
-where the platforms do:
+The JS contract is identical on every platform; behavior differs where the
+platforms do:
 
-| Behavior                          | iOS (GhosttyKit)         | Android (libghostty-vt + Canvas)              |
-| --------------------------------- | ------------------------ | --------------------------------------------- |
-| Rendering                         | Metal                    | Canvas/Skia, dirty-row bitmap patching         |
-| CJK / emoji                       | bundled font stack       | system font fallback (Minikin)                 |
-| Nerd Font private-use glyphs      | bundled font stack       | bundled Symbols Nerd Font Mono                 |
-| IME text input                    | ✅                        | ✅ (commitText; sticky Ctrl/Alt compose chords) |
-| Keyboard accessory bar            | ✅ sticky modifiers       | ✅ Esc/Ctrl/Alt/Tab/arrows/nav, sticky Ctrl/Alt |
-| Hardware keys (DECCKM/kitty)      | ✅                        | ✅ via `ghostty_key_encoder`                    |
-| Touch selection + clipboard       | ✅                        | ✅ long-press word, drag handles, magnifier, floating Copy/Paste/Select all; bracketed paste with unsafe-paste confirm |
-| Scrollback                        | ✅                        | ✅ inertial fling, fading indicator, jump-to-bottom chip |
-| Cursor blink (DECSCUSR)           | ✅                        | ✅ (holds solid on I/O, honors animations-off)  |
-| Pinch-to-zoom font size           | ✅                        | ✅ (same 0.1-scale → ±1 steps, 4–64 bounds)     |
-| Theme colors (`theme` prop)       | ✅ app-wide (controller config) | ✅ per view (terminal default colors)     |
-| Terminal events (bell/title)      | ✅ (surface delegate)     | ✅ (vt effect callbacks)                        |
-| `onDirectoryChange` (OSC 7/9/1337)| ❌ (surface emits no pwd actions) | ✅                                      |
+| Behavior                          | iOS (GhosttyKit)         | Android (libghostty-vt + Canvas)              | Web (ghostty-web)                          |
+| --------------------------------- | ------------------------ | --------------------------------------------- | ------------------------------------------ |
+| Rendering                         | Metal                    | Canvas/Skia, dirty-row bitmap patching         | 2D canvas, dirty rows each animation frame  |
+| Font                              | bundled font stack       | system monospace (Minikin fallback for CJK/emoji) | the browser's monospace stack (`ui-monospace`, SF Mono, Menlo, …) |
+| Nerd Font private-use glyphs      | bundled font stack       | bundled Symbols Nerd Font Mono                 | ❌ unless the page provides a font          |
+| IME text input                    | ✅                        | ✅ (commitText; sticky Ctrl/Alt compose chords) | ✅ (composition events)                     |
+| Keyboard accessory bar            | ✅ sticky modifiers       | ✅ Esc/Ctrl/Alt/Tab/arrows/nav, sticky Ctrl/Alt | ❌ (hardware keyboard)                      |
+| Hardware keys (DECCKM/kitty)      | ✅                        | ✅ via `ghostty_key_encoder`                    | ✅ via ghostty's key encoder                |
+| Touch selection + clipboard       | ✅                        | ✅ long-press word, drag handles, magnifier, floating Copy/Paste/Select all; bracketed paste with unsafe-paste confirm | mouse selection, copy on select, bracketed paste |
+| Scrollback                        | ✅                        | ✅ inertial fling, fading indicator, jump-to-bottom chip | ✅ wheel, fading scrollbar             |
+| Cursor blink (DECSCUSR)           | ✅                        | ✅ (holds solid on I/O, honors animations-off)  | ✅ shapes and blink (read from the output by the view) |
+| Pinch-to-zoom font size           | ✅                        | ✅ (same 0.1-scale → ±1 steps, 4–64 bounds)     | ❌ (`fontSize` only)                        |
+| Theme colors (`theme` prop)       | ✅ app-wide (controller config) | ✅ per view (terminal default colors)     | ✅ per view, ANSI 0–15 only; a change redraws the last 1 MiB of output in a new grid |
+| Terminal events (bell/title)      | ✅ (surface delegate)     | ✅ (vt effect callbacks)                        | ✅ (read from the output by the view)       |
+| `onDirectoryChange` (OSC 7/9/1337)| ❌ (surface emits no pwd actions) | ✅                                      | ✅                                          |
+
+On the web, `readOnly` makes the terminal inert (out of the focus order and
+the accessibility tree) and gives the view `pointerEvents: 'none'`, so wheel
+and pointer events reach a `ScrollView` behind it. ghostty-web 0.4 parses
+DECSCUSR, OSC 0/2/7 and BEL but does not report them, so the web view scans
+the output for them itself.
 
 ## Vendoring
 
