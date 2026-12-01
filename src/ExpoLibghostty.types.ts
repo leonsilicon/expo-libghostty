@@ -26,6 +26,12 @@ export type TerminalTitleEvent = {
   title: string;
 };
 
+export type TerminalCursorEvent = {
+  /** The cursor's cell, counted from 0 at the top left of the visible grid. */
+  col: number;
+  row: number;
+};
+
 export type TerminalDirectoryEvent = {
   /**
    * Working directory reported via OSC 7 / OSC 9;9 / OSC 1337 CurrentDir,
@@ -42,6 +48,31 @@ export type TerminalViewRef = {
   writeText(text: string): Promise<void>;
   /** Mark the underlying PTY as exited. */
   finish(exitCode: number): Promise<void>;
+  /**
+   * Give the terminal keyboard focus, as a tap on it would (Android also shows the soft
+   * keyboard). Does nothing for a `readOnly` terminal.
+   */
+  focus(): Promise<void>;
+};
+
+/**
+ * The cursor's shape, as ghostty's `cursor-style` names it. `block_hollow` is the outline ghostty
+ * draws for an unfocused terminal.
+ */
+export type TerminalCursorStyle = 'block' | 'block_hollow' | 'bar' | 'underline';
+
+/**
+ * A cell size to draw with instead of the one measured from the font, in density-independent
+ * units (dp on Android, CSS pixels on the web). Each is drawn at whole device pixels.
+ */
+export type TerminalCell = {
+  width: number;
+  height: number;
+  /**
+   * Distance from the top of a cell to the text baseline. By default the font's ascent, with any
+   * height the font does not fill shared above and below.
+   */
+  baseline?: number;
 };
 
 export type TerminalTheme = {
@@ -77,6 +108,36 @@ export type TerminalViewProps = Omit<ViewProps, 'children'> & {
    */
   fontSize?: number;
   /**
+   * The font cells are drawn with. On the web, a CSS `font-family` list: the view loads the listed
+   * faces (declared with `@font-face` or the `FontFace` API) and draws glyphs the first lacks from
+   * the next. On Android, the first family in the list, resolved as React Native's `Text` resolves
+   * `fontFamily` (fonts in `assets/fonts/`, or registered with `ReactFontManager`, as expo-font
+   * does); the bundled Symbols Nerd Font and the system fonts draw what it lacks. iOS ignores it.
+   */
+  fontFamily?: string;
+  /**
+   * Draws every cell this size instead of measuring the font, so a host can match a grid drawn
+   * elsewhere. The grid still fits the view: size the view to `cols × width` by `rows × height`
+   * for exactly that grid. iOS ignores it.
+   */
+  cell?: TerminalCell;
+  /**
+   * How opaque cells with the default background are, from 0 (clear) to 1 (the default), as
+   * ghostty's `background-opacity`: whatever is behind the view shows through them, while text,
+   * cells with their own background color and the cursor stay opaque. iOS ignores it.
+   */
+  backgroundOpacity?: number;
+  /**
+   * The cursor's shape. When set it overrides the shape programs ask for (DECSCUSR); when unset,
+   * the program's shape is drawn (a block by default). iOS ignores it.
+   */
+  cursorStyle?: TerminalCursorStyle;
+  /**
+   * Width of a bar cursor, height of an underline cursor and the outline of a hollow block, in
+   * density-independent units, as ghostty's `adjust-cursor-thickness` sets it. iOS ignores it.
+   */
+  cursorThickness?: number;
+  /**
    * Theme colors. Android applies them per view; on iOS the theme is
    * app-wide (all terminal views share the controller's config). Omit or
    * pass undefined fields to keep ghostty's defaults.
@@ -102,5 +163,10 @@ export type TerminalViewProps = Omit<ViewProps, 'children'> & {
    * upstream iOS in-memory surface does not emit pwd actions.
    */
   onDirectoryChange?: (event: { nativeEvent: TerminalDirectoryEvent }) => void;
+  /**
+   * The cursor moved to another cell, reported after the frame that draws it there, so a host can
+   * place something over it. Android and the web only.
+   */
+  onCursorMove?: (event: { nativeEvent: TerminalCursorEvent }) => void;
   ref?: Ref<TerminalViewRef>;
 };

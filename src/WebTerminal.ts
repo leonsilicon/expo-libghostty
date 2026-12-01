@@ -1,6 +1,9 @@
-import { Ghostty, Terminal, type ITheme } from 'ghostty-web';
+import { Ghostty, Terminal, type GhosttyCell, type ITheme } from 'ghostty-web';
 
 import type {
+  TerminalCell,
+  TerminalCursorEvent,
+  TerminalCursorStyle,
   TerminalInputEvent,
   TerminalResizeEvent,
   TerminalTheme,
@@ -48,15 +51,122 @@ export type WebTerminalEvents = {
   onBell?: () => void;
   onTitleChange?: (title: string) => void;
   onDirectoryChange?: (path: string) => void;
+  onCursorMove?: (event: TerminalCursorEvent) => void;
   /** ghostty-web's WebAssembly could not be loaded; the view stays empty. */
   onError?: (error: unknown) => void;
 };
 
 export type WebTerminalOptions = {
   fontSize?: number | undefined;
+  fontFamily?: string | undefined;
+  cell?: TerminalCell | undefined;
   theme?: TerminalTheme | undefined;
+  backgroundOpacity?: number | undefined;
+  cursorStyle?: TerminalCursorStyle | undefined;
+  cursorThickness?: number | undefined;
   readOnly?: boolean | undefined;
 };
+
+/** A cell's size and baseline in CSS pixels, as ghostty-web's renderer measures one. */
+type CellMetrics = { width: number; height: number; baseline: number };
+
+/**
+ * The parts of ghostty-web's canvas renderer the view replaces: its font measure (for `cell`), its
+ * cursor (shapes, thickness and the character under a block) and its clears (for a translucent
+ * background, which a fill alone would stack on the previous frame). They are private in its types.
+ */
+type CanvasRenderer = {
+  ctx: CanvasRenderingContext2D;
+  fontSize: number;
+  fontFamily: string;
+  devicePixelRatio: number;
+  theme: ITheme;
+  currentBuffer: {
+    getLine(y: number): GhosttyCell[] | null;
+    getGraphemeString?(y: number, x: number): string;
+  } | null;
+  measureFont(): CellMetrics;
+  remeasureFont(): void;
+  getMetrics(): CellMetrics;
+  renderLine(cells: GhosttyCell[], y: number, cols: number): void;
+  renderCursor(x: number, y: number): void;
+  renderScrollbar(...args: unknown[]): void;
+  clear(): void;
+};
+
+/** A default background ghostty-web leaves unpainted: the view paints it, at its opacity. */
+const CLEAR = 'rgba(0, 0, 0, 0)';
+
+export function clampOpacity(value: number | undefined) {
+  if (value === undefined || !Number.isFinite(value)) return 1;
+  return Math.min(1, Math.max(0, value));
+}
+
+/** `#rrggbb` at `opacity` (0–1) as a CSS color. */
+export function withOpacity(color: string, opacity: number) {
+  if (opacity >= 1) return color;
+  const value = Number.parseInt(color.slice(1), 16);
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${opacity})`;
+}
+
+/** The families in a CSS `font-family` list, each as written (quoted or not). */
+export function fontFamilies(list: string) {
+  const families: string[] = [];
+  let current = '';
+  let quote: string | undefined;
+  for (const char of list) {
+    if (quote) {
+      current += char;
+      if (char === quote) quote = undefined;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+    } else if (char === ',') {
+      families.push(current.trim());
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  families.push(current.trim());
+  return families.filter(Boolean);
+}
+
+/**
+ * The cursor as ghostty draws it, in the renderer's CSS pixels: rectangles to fill, or one to
+ * outline for a hollow block. Without a thickness, bars and underlines keep ghostty-web's own
+ * (15% of the cell, at least 2 px) and a hollow block is outlined at 1 px.
+ */
+export function cursorRects(
+  style: TerminalCursorStyle,
+  { width, height }: { width: number; height: number },
+  thickness: number | undefined
+): { kind: 'fill' | 'outline'; x: number; y: number; width: number; height: number; line: number } {
+  switch (style) {
+    case 'bar': {
+      const line = thickness ?? Math.max(2, Math.floor(width * 0.15));
+      return { kind: 'fill', x: 0, y: 0, width: line, height, line };
+    }
+    case 'underline': {
+      const line = thickness ?? Math.max(2, Math.floor(height * 0.15));
+      return { kind: 'fill', x: 0, y: height - line, width, height: line, line };
+    }
+    case 'block_hollow': {
+      const line = thickness ?? 1;
+      // The stroke is centered on the path: inset it by half so it stays inside the cell.
+      return {
+        kind: 'outline',
+        x: line / 2,
+        y: line / 2,
+        width: width - line,
+        height: height - line,
+        line,
+      };
+    }
+    default:
+      return { kind: 'fill', x: 0, y: 0, width, height, line: 0 };
+  }
+}
 
 let engine: { url: string | undefined; ghostty: Promise<Ghostty> } | undefined;
 
@@ -130,10 +240,13 @@ export function ghosttyTheme(theme: TerminalTheme | undefined): ITheme {
   return result;
 }
 
-/** The background the view paints before and around its grid. */
-export function themeBackground(theme: TerminalTheme | undefined) {
+/**
+ * The background the view paints before and around its grid, and behind it too when the default
+ * background is translucent.
+ */
+export function themeBackground(theme: TerminalTheme | undefined, backgroundOpacity?: number) {
   const color = theme?.background === undefined ? undefined : resolveColor(theme.background);
-  return color ?? DEFAULT_BACKGROUND;
+  return withOpacity(color ?? DEFAULT_BACKGROUND, clampOpacity(backgroundOpacity));
 }
 
 function sameTheme(a: ITheme, b: ITheme) {
@@ -158,7 +271,7 @@ export function encodeBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
-type TerminalInternals = { handleFontChange(): void };
+type TerminalInternals = { handleFontChange(): void; renderer?: CanvasRenderer };
 
 /**
  * One terminal view's ghostty-web terminal: the grid fitted to `host`, PTY output in, input and
@@ -177,8 +290,14 @@ export class WebTerminal {
     shape: 'block',
     blink: false,
   };
+  private lastCursor: TerminalCursorEvent | undefined;
   private fontSize: number;
+  private fontFamily: string;
+  private cell: TerminalCell | undefined;
   private theme: ITheme;
+  private backgroundOpacity: number;
+  private cursorStyle: TerminalCursorStyle | undefined;
+  private cursorThickness: number | undefined;
   private readOnly: boolean;
   private finished = false;
   private disposed = false;
@@ -191,7 +310,12 @@ export class WebTerminal {
     private readonly events: () => WebTerminalEvents
   ) {
     this.fontSize = clampFontSize(options.fontSize);
+    this.fontFamily = options.fontFamily?.trim() || FONT_FAMILY;
+    this.cell = validCell(options.cell);
     this.theme = ghosttyTheme(options.theme);
+    this.backgroundOpacity = clampOpacity(options.backgroundOpacity);
+    this.cursorStyle = options.cursorStyle;
+    this.cursorThickness = validThickness(options.cursorThickness);
     this.readOnly = options.readOnly ?? false;
     this.scanner = new TerminalEffectScanner({
       bell: () => this.events().onBell?.(),
@@ -199,10 +323,7 @@ export class WebTerminal {
       directory: (path) => this.events().onDirectoryChange?.(path),
       cursor: (shape, blink) => {
         this.cursor = { shape, blink };
-        if (this.terminal) {
-          this.terminal.options.cursorStyle = shape;
-          this.terminal.options.cursorBlink = blink;
-        }
+        this.applyCursor();
       },
     });
     if (typeof ResizeObserver !== 'undefined') {
@@ -210,6 +331,7 @@ export class WebTerminal {
       this.observer.observe(host);
     }
     document.fonts?.addEventListener?.('loadingdone', this.fontsLoaded);
+    this.loadFonts();
     loadGhostty().then(
       (ghostty) => {
         if (this.disposed) return;
@@ -222,25 +344,50 @@ export class WebTerminal {
     );
   }
 
-  /** Applies changed props: font size reflows the grid, a theme change redraws it. */
+  /**
+   * Applies changed props: the font and cell reflow the grid, a theme or background opacity change
+   * redraws it, cursor changes show on the next frame.
+   */
   update(options: WebTerminalOptions) {
     const fontSize = clampFontSize(options.fontSize);
+    const fontFamily = options.fontFamily?.trim() || FONT_FAMILY;
+    const cell = validCell(options.cell);
+    const cellChanged =
+      cell?.width !== this.cell?.width ||
+      cell?.height !== this.cell?.height ||
+      cell?.baseline !== this.cell?.baseline;
+    this.cell = cell;
+    const fontChanged = fontFamily !== this.fontFamily || fontSize !== this.fontSize;
+    if (fontFamily !== this.fontFamily) {
+      this.fontFamily = fontFamily;
+      this.loadFonts();
+      if (this.terminal) this.terminal.options.fontFamily = fontFamily;
+    }
     if (fontSize !== this.fontSize) {
       this.fontSize = fontSize;
-      if (this.terminal) {
-        this.terminal.options.fontSize = fontSize;
-        this.fit();
-      }
+      if (this.terminal) this.terminal.options.fontSize = fontSize;
     }
+    if (cellChanged && this.terminal) this.remeasure();
+    if (fontChanged || cellChanged) this.fit();
     const readOnly = options.readOnly ?? false;
     if (readOnly !== this.readOnly) {
       this.readOnly = readOnly;
       if (this.terminal) this.terminal.options.disableStdin = readOnly;
       this.applyReadOnly();
     }
+    const cursorStyle = options.cursorStyle;
+    const cursorThickness = validThickness(options.cursorThickness);
+    if (cursorStyle !== this.cursorStyle || cursorThickness !== this.cursorThickness) {
+      this.cursorStyle = cursorStyle;
+      this.cursorThickness = cursorThickness;
+      this.applyCursor();
+      this.redraw();
+    }
     const theme = ghosttyTheme(options.theme);
-    if (!sameTheme(theme, this.theme)) {
+    const backgroundOpacity = clampOpacity(options.backgroundOpacity);
+    if (!sameTheme(theme, this.theme) || backgroundOpacity !== this.backgroundOpacity) {
       this.theme = theme;
+      this.backgroundOpacity = backgroundOpacity;
       // ghostty-web fixes a terminal's default colors when it creates it.
       if (this.terminal) {
         this.unmount();
@@ -266,6 +413,11 @@ export class WebTerminal {
     this.finished = true;
   }
 
+  /** Takes keyboard focus, as a click on the terminal does. */
+  focus() {
+    if (!this.readOnly) this.terminal?.focus();
+  }
+
   dispose() {
     this.disposed = true;
     this.observer?.disconnect();
@@ -273,16 +425,22 @@ export class WebTerminal {
     this.unmount();
   }
 
+  /** The theme ghostty-web draws with: a translucent default background is left to the view. */
+  private terminalTheme(): ITheme {
+    return this.backgroundOpacity < 1 ? { ...this.theme, background: CLEAR } : this.theme;
+  }
+
   private mount() {
     const ghostty = this.ghostty;
     if (!ghostty) return;
+    const theme = this.terminalTheme();
     const surface = document.createElement('div');
     Object.assign(surface.style, {
       position: 'absolute',
       inset: '0',
       overflow: 'hidden',
       outline: 'none',
-      backgroundColor: this.theme.background,
+      backgroundColor: theme.background,
     });
     this.host.append(surface);
     const terminal = new Terminal({
@@ -290,9 +448,9 @@ export class WebTerminal {
       cols: this.grid?.cols ?? 80,
       rows: this.grid?.rows ?? 24,
       fontSize: this.fontSize,
-      fontFamily: FONT_FAMILY,
-      theme: this.theme,
-      cursorStyle: this.cursor.shape,
+      fontFamily: this.fontFamily,
+      theme,
+      cursorStyle: ghosttyCursorShape(this.shownCursor()),
       cursorBlink: this.cursor.blink,
       disableStdin: this.readOnly,
     });
@@ -303,6 +461,7 @@ export class WebTerminal {
     terminal.onData((data) => this.input(data));
     this.terminal = terminal;
     this.surface = surface;
+    this.patchRenderer();
     this.applyReadOnly();
     // Size the grid before redrawing earlier output into it (a theme change), and report the size
     // after, since the first report flushes the writes the view held.
@@ -318,6 +477,116 @@ export class WebTerminal {
     this.surface = undefined;
   }
 
+  private renderer() {
+    return (this.terminal as unknown as TerminalInternals | undefined)?.renderer;
+  }
+
+  /**
+   * Replaces the renderer's font measure, cursor and clears; see `CanvasRenderer`. ghostty-web
+   * draws everything else itself.
+   */
+  private patchRenderer() {
+    const renderer = this.renderer();
+    if (!renderer) return;
+    const measure = renderer.measureFont.bind(renderer);
+    renderer.measureFont = () => {
+      const font = measure();
+      const cell = this.cell;
+      if (!cell) return font;
+      // Whole device pixels, so cell backgrounds tile without seams.
+      const ratio = renderer.devicePixelRatio || 1;
+      const snap = (value: number) => Math.max(1, Math.round(value * ratio)) / ratio;
+      const width = snap(cell.width);
+      const height = snap(cell.height);
+      return {
+        width,
+        height,
+        baseline: cell.baseline ?? font.baseline + (height - font.height) / 2,
+      };
+    };
+    const renderLine = renderer.renderLine.bind(renderer);
+    renderer.renderLine = (cells, y, cols) => {
+      const { width, height } = renderer.getMetrics();
+      renderer.ctx.clearRect(0, y * height, cols * width, height);
+      renderLine(cells, y, cols);
+    };
+    const clear = renderer.clear.bind(renderer);
+    renderer.clear = () => {
+      renderer.ctx.clearRect(0, 0, renderer.ctx.canvas.width, renderer.ctx.canvas.height);
+      clear();
+    };
+    const renderScrollbar = renderer.renderScrollbar.bind(renderer);
+    renderer.renderScrollbar = (...args) => {
+      // The scrollbar repaints its strip with the background before drawing.
+      const canvas = renderer.ctx.canvas;
+      const ratio = renderer.devicePixelRatio || 1;
+      const right = canvas.width / ratio;
+      renderer.ctx.clearRect(right - 14, 0, 14, canvas.height / ratio);
+      renderScrollbar(...args);
+    };
+    renderer.renderCursor = (x, y) => this.drawCursor(renderer, x, y);
+    if (this.cell) this.remeasure();
+  }
+
+  private remeasure() {
+    const terminal = this.terminal;
+    if (!terminal?.renderer) return;
+    terminal.renderer.remeasureFont();
+    (terminal as unknown as TerminalInternals).handleFontChange();
+  }
+
+  /** Draws every row again, for a cursor change the renderer would not notice. */
+  private redraw() {
+    (this.terminal as unknown as TerminalInternals | undefined)?.handleFontChange();
+  }
+
+  private shownCursor(): TerminalCursorStyle {
+    return this.cursorStyle ?? this.cursor.shape;
+  }
+
+  /** Keeps ghostty-web's own cursor options in step with the shape drawn. */
+  private applyCursor() {
+    const terminal = this.terminal;
+    if (!terminal) return;
+    terminal.options.cursorStyle = ghosttyCursorShape(this.shownCursor());
+    terminal.options.cursorBlink = this.cursor.blink;
+  }
+
+  /**
+   * The cursor as ghostty draws it: a bar, underline or hollow block of `cursorThickness`, or a
+   * block with the character under it drawn in the background color.
+   */
+  private drawCursor(renderer: CanvasRenderer, x: number, y: number) {
+    if (this.lastCursor?.col !== x || this.lastCursor.row !== y) {
+      this.lastCursor = { col: x, row: y };
+      this.events().onCursorMove?.(this.lastCursor);
+    }
+    const { ctx } = renderer;
+    const metrics = renderer.getMetrics();
+    const left = x * metrics.width;
+    const top = y * metrics.height;
+    const color = renderer.theme.cursor ?? this.theme.foreground ?? DEFAULT_FOREGROUND;
+    const rect = cursorRects(this.shownCursor(), metrics, this.cursorThickness);
+    if (rect.kind === 'outline') {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = rect.line;
+      ctx.strokeRect(left + rect.x, top + rect.y, rect.width, rect.height);
+      return;
+    }
+    ctx.fillStyle = color;
+    ctx.fillRect(left + rect.x, top + rect.y, rect.width, rect.height);
+    if (this.shownCursor() !== 'block') return;
+    const cell = renderer.currentBuffer?.getLine(y)?.[x];
+    if (!cell || cell.codepoint <= 32) return;
+    const text =
+      cell.grapheme_len > 0 && renderer.currentBuffer?.getGraphemeString
+        ? renderer.currentBuffer.getGraphemeString(y, x)
+        : String.fromCodePoint(cell.codepoint);
+    ctx.font = `${renderer.fontSize}px ${renderer.fontFamily}`;
+    ctx.fillStyle = this.theme.background ?? DEFAULT_BACKGROUND;
+    ctx.fillText(text, left, top + metrics.baseline);
+  }
+
   private fit() {
     const grid = this.fitGrid();
     if (grid) this.report(grid);
@@ -331,8 +600,10 @@ export class WebTerminal {
     const height = this.host.clientHeight;
     if (!terminal || !renderer || width <= 0 || height <= 0) return undefined;
     const { width: cellWidth, height: cellHeight } = renderer.getMetrics();
-    const cols = Math.max(MIN_GRID, Math.floor(width / cellWidth));
-    const rows = Math.max(MIN_GRID, Math.floor(height / cellHeight));
+    // The client size is rounded to whole pixels: allow half a pixel, so a host sized to whole
+    // cells at fractional pixels holds exactly that grid.
+    const cols = Math.max(MIN_GRID, Math.floor((width + 0.5) / cellWidth));
+    const rows = Math.max(MIN_GRID, Math.floor((height + 0.5) / cellHeight));
     terminal.resize(cols, rows);
     return { cols, rows, cellWidth, cellHeight };
   }
@@ -374,12 +645,37 @@ export class WebTerminal {
       this.transcriptSize -= this.transcript.shift()?.byteLength ?? 0;
   }
 
+  /**
+   * Starts loading every face `fontFamily` names, fallbacks included: a canvas draws with whatever
+   * has loaded, and `fontsLoaded` redraws once the rest arrives.
+   */
+  private loadFonts() {
+    const fonts = typeof document === 'undefined' ? undefined : document.fonts;
+    if (!fonts?.load) return;
+    for (const family of fontFamilies(this.fontFamily))
+      fonts.load(`${this.fontSize}px ${family}`).catch(() => {});
+  }
+
   private readonly fontsLoaded = () => {
     const terminal = this.terminal;
     if (!terminal?.renderer) return;
     // A web font that finished loading changes the cell size measured before it.
-    terminal.renderer.remeasureFont();
-    (terminal as unknown as TerminalInternals).handleFontChange();
+    this.remeasure();
     this.fit();
   };
+}
+
+/** The shape ghostty-web knows for a cursor style, which has no hollow block. */
+function ghosttyCursorShape(style: TerminalCursorStyle): TerminalCursorShape {
+  return style === 'block_hollow' ? 'block' : style;
+}
+
+function validCell(cell: TerminalCell | undefined) {
+  return cell && cell.width > 0 && cell.height > 0 ? cell : undefined;
+}
+
+function validThickness(thickness: number | undefined) {
+  return thickness !== undefined && Number.isFinite(thickness) && thickness > 0
+    ? thickness
+    : undefined;
 }

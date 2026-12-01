@@ -22,6 +22,7 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
   private val onBell by EventDispatcher<Map<String, Any>>()
   private val onTitleChange by EventDispatcher<Map<String, Any>>()
   private val onDirectoryChange by EventDispatcher<Map<String, Any>>()
+  private val onCursorMove by EventDispatcher<Map<String, Any>>()
 
   private val terminal = GhosttyTerminalView(context).also { view ->
     view.onInputBytes = { bytes ->
@@ -45,6 +46,7 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
     view.onBell = { onBell(emptyMap()) }
     view.onTitleChange = { title -> onTitleChange(mapOf("title" to title)) }
     view.onDirectoryChange = { path -> onDirectoryChange(mapOf("path" to path)) }
+    view.onCursorMove = { col, row -> onCursorMove(mapOf("col" to col, "row" to row)) }
   }
 
   private val accessoryBar = TerminalAccessoryBar(context).also { bar ->
@@ -103,6 +105,22 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
 
   /** Base font size in dp; applied live (the grid reflows in place). */
   fun setFontSize(dp: Float) = terminal.setFontSize(dp)
+
+  /** The cell font: the first family of a CSS-style list, as React Native's Text resolves it. */
+  fun setFontFamily(family: String?) = terminal.setFontFamily(family)
+
+  /** A fixed cell size in dp, or null to measure the font. */
+  internal fun setCell(cell: TerminalCellRecord?) =
+    terminal.setCell(cell?.width, cell?.height, cell?.baseline)
+
+  fun setBackgroundOpacity(opacity: Float?) = terminal.setBackgroundOpacity(opacity ?: 1f)
+
+  fun setCursorStyle(style: String?) = terminal.setCursorStyle(style)
+
+  fun setCursorThickness(dp: Float?) = terminal.setCursorThickness(dp)
+
+  /** Keyboard focus, as a tap gives it. */
+  fun focusTerminal() = terminal.focusTerminal()
 
   /** Apply theme colors; a null record clears back to the defaults. */
   internal fun setTheme(theme: TerminalThemeRecord?) = terminal.setTheme(

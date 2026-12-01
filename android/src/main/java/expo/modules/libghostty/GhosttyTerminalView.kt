@@ -7,6 +7,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -28,6 +30,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.OverScroller
+import com.facebook.react.common.assets.ReactFontManager
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.ceil
@@ -52,6 +55,8 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
   var onBell: (() -> Unit)? = null
   var onTitleChange: ((title: String) -> Unit)? = null
   var onDirectoryChange: ((path: String) -> Unit)? = null
+  /** The cursor moved to another cell (after the frame that draws it there). */
+  var onCursorMove: ((col: Int, row: Int) -> Unit)? = null
 
   /** Sticky-modifier source for accessory-bar keys and IME text (optional). */
   var accessoryBar: TerminalAccessoryBar? = null
@@ -98,6 +103,12 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
   private var rowSelStart = IntArray(0)
   private var rowSelEnd = IntArray(0)
   private var rowSelEndWide = BooleanArray(0)
+  // Each row's text as last drawn, for the character under a block cursor, which may sit on a
+  // row the frame did not redraw.
+  private var rowText = arrayOf<CharArray>()
+  private var gridTextOff = IntArray(0)
+  private var gridTextLen = IntArray(0)
+  private var gridFlags = IntArray(0)
 
   // ── Selection state ──
   private var selectionMode = false
@@ -129,6 +140,19 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
   private var cursorStyle = CURSOR_STYLE_BLOCK
   private var cursorVisible = false
   private var cursorBlinks = false
+  private var reportedCursorX = -1
+  private var reportedCursorY = -1
+
+  // ── Styling props ──
+  private var baseTypeface: Typeface = Typeface.MONOSPACE
+  /** A cell the host fixed, in dp: width, height and baseline (null: the font's). */
+  private var fixedCell: Triple<Float, Float, Float?>? = null
+  /** How opaque cells with the default background are, as ghostty's background-opacity. */
+  private var backgroundOpacity = 1f
+  /** A cursor style that overrides the program's (DECSCUSR), or null. */
+  private var forcedCursorStyle: Int? = null
+  private var cursorThicknessPx: Float? = null
+  private val replacePaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
 
   // The cursor is an onDraw overlay, so blinking only re-blits the cached
   // bitmap; the grid is untouched.
@@ -326,13 +350,87 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     for (paint in arrayOf(textPaint, boldPaint, italicPaint, boldItalicPaint, symbolsPaint)) {
       paint?.textSize = px
     }
-    cellWidth = textPaint.measureText("M")
-    cellHeight = ceil(textPaint.fontMetrics.descent - textPaint.fontMetrics.ascent).toInt()
-    baseline = -textPaint.fontMetrics.ascent
+    remeasure()
+  }
+
+  /**
+   * The font cells are drawn with: the first family of a CSS-style list, resolved as React
+   * Native's Text resolves `fontFamily` (assets/fonts, or fonts registered with ReactFontManager,
+   * as expo-font does). Null or `monospace` is the system monospace.
+   */
+  fun setFontFamily(list: String?) {
+    val family = firstFontFamily(list)
+    val typeface =
+      if (family == null || family == "monospace") Typeface.MONOSPACE
+      else ReactFontManager.getInstance().getTypeface(family, Typeface.NORMAL, context.assets)
+    if (typeface == baseTypeface) return
+    baseTypeface = typeface
+    textPaint.typeface = typeface
+    boldPaint.typeface = Typeface.create(typeface, Typeface.BOLD)
+    italicPaint.typeface = Typeface.create(typeface, Typeface.ITALIC)
+    boldItalicPaint.typeface = Typeface.create(typeface, Typeface.BOLD_ITALIC)
+    remeasure()
+  }
+
+  /** Draws every cell this size in dp instead of measuring the font; null measures it again. */
+  fun setCell(width: Float?, height: Float?, baseline: Float?) {
+    val cell =
+      if (width != null && height != null && width > 0f && height > 0f) Triple(width, height, baseline)
+      else null
+    if (cell == fixedCell) return
+    fixedCell = cell
+    remeasure()
+  }
+
+  /** How opaque cells with the default background are (0–1); the rest stays opaque. */
+  fun setBackgroundOpacity(opacity: Float) {
+    val clamped = if (opacity.isNaN()) 1f else opacity.coerceIn(0f, 1f)
+    if (clamped == backgroundOpacity) return
+    backgroundOpacity = clamped
+    // Rows already drawn hold the old background: redraw them all.
+    updateGridGeometry(force = true)
+    invalidate()
+  }
+
+  /** A cursor style (`block`, `block_hollow`, `bar`, `underline`) over the program's, or null. */
+  fun setCursorStyle(name: String?) {
+    forcedCursorStyle = cursorStyleOf(name)
+    invalidate()
+  }
+
+  /** Bar width, underline height and hollow outline in dp; null keeps the defaults. */
+  fun setCursorThickness(dp: Float?) {
+    cursorThicknessPx = dp?.takeIf { it > 0f && it.isFinite() }?.times(resources.displayMetrics.density)
+    invalidate()
+  }
+
+  /** Takes keyboard focus and shows the soft keyboard, as a tap does. */
+  fun focusTerminal() {
+    if (readOnly) return
+    requestFocus()
+    context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
+  }
+
+  /** Cell metrics from the font, or the host's fixed cell, and the grid refitted to them. */
+  private fun remeasure() {
+    val metrics = textPaint.fontMetrics
+    val size = cellSize(
+      textPaint.measureText("M"),
+      -metrics.ascent,
+      metrics.descent,
+      resources.displayMetrics.density,
+      fixedCell,
+    )
+    cellWidth = size.width
+    cellHeight = size.height
+    baseline = size.baseline
     // Cell geometry moved under any active selection handles.
     if (selectionMode || actionMode != null) clearSelection()
     updateGridGeometry(force = true)
   }
+
+  /** The default background as drawn: its color at `backgroundOpacity`. */
+  private fun backgroundFill() = withOpacity(defaultBg, backgroundOpacity)
 
   /**
    * Apply theme colors. Foreground/background/cursor/palette go into the
@@ -488,7 +586,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
 
   private fun updateGridGeometry(force: Boolean) {
     if (width <= 0 || height <= 0 || handle == 0L) return
-    val newCols = max(2, floor(width / cellWidth).toInt())
+    val newCols = fittingCells(width, cellWidth, 2)
     val newRows = max(2, height / cellHeight)
     val changed = newCols != cols || newRows != rows
     cols = newCols
@@ -507,7 +605,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     val heightPx = max(1, rows * cellHeight)
     bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888).also {
       bitmapCanvas = Canvas(it)
-      bitmapCanvas?.drawColor(defaultBg)
+      bitmapCanvas?.drawColor(backgroundFill(), PorterDuff.Mode.SRC)
     }
     val capacity = HEADER_BYTES +
       rows * (ROW_HEADER_BYTES + cols * CELL_RECORD_BYTES + cols * MAX_CELL_TEXT_UNITS * 2 + 4)
@@ -521,6 +619,10 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     rowSelStart = IntArray(rows) { -1 }
     rowSelEnd = IntArray(rows) { -1 }
     rowSelEndWide = BooleanArray(rows)
+    rowText = Array(rows) { CharArray(0) }
+    gridTextOff = IntArray(rows * cols)
+    gridTextLen = IntArray(rows * cols)
+    gridFlags = IntArray(rows * cols)
   }
 
   // ── Rendering ──
@@ -556,10 +658,15 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     cursorColor = header.cursorColor
     syncBlinkTimer()
 
-    if (header.dirtyKind == DIRTY_FULL) canvas.drawColor(defaultBg)
+    if (header.dirtyKind == DIRTY_FULL) canvas.drawColor(backgroundFill(), PorterDuff.Mode.SRC)
     repeat(rowCount) { drawRowRecord(buf, canvas, header.cols) }
     syncSelectionUi()
     invalidate()
+    if (cursorVisible && (cursorX != reportedCursorX || cursorY != reportedCursorY)) {
+      reportedCursorX = cursorX
+      reportedCursorY = cursorY
+      onCursorMove?.invoke(cursorX, cursorY)
+    }
   }
 
   // ── Selection ──
@@ -853,13 +960,24 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
       cellFlags[col] = flags
     }
     buf.position(nextRecord)
+    if (rowIndex < rowText.size) {
+      rowText[rowIndex] = rowChars.copyOf(textUnits)
+      for (col in 0 until colCount) {
+        val index = rowIndex * cols + col
+        if (index >= gridFlags.size) break
+        gridTextOff[index] = cellTextOff[col]
+        gridTextLen[index] = cellTextLen[col]
+        gridFlags[index] = cellFlags[col]
+      }
+    }
 
     val top = (rowIndex * cellHeight).toFloat()
     val bottom = top + cellHeight
 
-    // Background pass: row clear, then per-cell backgrounds.
-    fillPaint.color = defaultBg
-    canvas.drawRect(0f, top, canvas.width.toFloat(), bottom, fillPaint)
+    // Background pass: row clear (replacing what was there, so a translucent background does not
+    // stack), then per-cell backgrounds.
+    replacePaint.color = backgroundFill()
+    canvas.drawRect(0f, top, canvas.width.toFloat(), bottom, replacePaint)
     for (col in 0 until colCount) {
       val bg = cellBg[col]
       if (bg == defaultBg) continue
@@ -875,15 +993,7 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
       val len = cellTextLen[col]
       if (len == 0 || flags and FLAG_SPACER != 0 || flags and FLAG_INVISIBLE != 0) continue
       val codepoint = Character.codePointAt(rowChars, cellTextOff[col])
-      val paint = when {
-        symbolsPaint != null &&
-          (codepoint in PUA_BMP_FIRST..PUA_BMP_LAST || codepoint >= PUA_SUPPLEMENTARY_FIRST) ->
-          symbolsPaint
-        flags and FLAG_BOLD != 0 && flags and FLAG_ITALIC != 0 -> boldItalicPaint
-        flags and FLAG_BOLD != 0 -> boldPaint
-        flags and FLAG_ITALIC != 0 -> italicPaint
-        else -> textPaint
-      }
+      val paint = paintFor(codepoint, flags)
       paint.color = cellFg[col]
       if (flags and FLAG_FAINT != 0) paint.alpha = 160
       val x = col * cellWidth
@@ -900,8 +1010,31 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     }
   }
 
+  /** The paint for a glyph: the bundled symbols font for private-use icons, else the cell font. */
+  private fun paintFor(codepoint: Int, flags: Int): Paint {
+    val symbols = symbolsPaint
+    return when {
+      symbols != null &&
+        (codepoint in PUA_BMP_FIRST..PUA_BMP_LAST || codepoint >= PUA_SUPPLEMENTARY_FIRST) ->
+        symbols
+      flags and FLAG_BOLD != 0 && flags and FLAG_ITALIC != 0 -> boldItalicPaint
+      flags and FLAG_BOLD != 0 -> boldPaint
+      flags and FLAG_ITALIC != 0 -> italicPaint
+      else -> textPaint
+    }
+  }
+
   override fun onDraw(canvas: Canvas) {
-    canvas.drawColor(defaultBg)
+    val fill = backgroundFill()
+    val grid = bitmap
+    if (fill ushr 24 == 0xFF || grid == null) {
+      canvas.drawColor(fill)
+    } else {
+      // The grid's bitmap holds its own translucent background: fill only around it.
+      fillPaint.color = fill
+      canvas.drawRect(grid.width.toFloat(), 0f, width.toFloat(), height.toFloat(), fillPaint)
+      canvas.drawRect(0f, grid.height.toFloat(), grid.width.toFloat(), height.toFloat(), fillPaint)
+    }
     bitmap?.let { canvas.drawBitmap(it, 0f, 0f, null) }
     drawCursor(canvas)
     drawSelectionHandles(canvas)
@@ -963,29 +1096,49 @@ internal class GhosttyTerminalView(context: Context) : View(context) {
     if (cursorBlinks && blinkScheduled && !blinkPhaseOn) return
     val x = cursorX * cellWidth
     val top = (cursorY * cellHeight).toFloat()
-    val bottom = top + cellHeight
+    val style = forcedCursorStyle ?: cursorStyle
+    val rect = cursorRect(
+      style,
+      cellWidth,
+      cellHeight.toFloat(),
+      thickness = cursorThicknessPx ?: (underlineThickness * 2),
+      outline = cursorThicknessPx ?: underlineThickness,
+    )
     cursorPaint.color = if (cursorColor != 0) cursorColor else defaultFg
-    when (cursorStyle) {
-      CURSOR_STYLE_BAR -> {
-        cursorPaint.style = Paint.Style.FILL
-        canvas.drawRect(x, top, x + underlineThickness * 2, bottom, cursorPaint)
-      }
-      CURSOR_STYLE_UNDERLINE -> {
-        cursorPaint.style = Paint.Style.FILL
-        canvas.drawRect(x, bottom - underlineThickness * 2, x + cellWidth, bottom, cursorPaint)
-      }
-      CURSOR_STYLE_BLOCK_HOLLOW -> {
-        cursorPaint.style = Paint.Style.STROKE
-        cursorPaint.strokeWidth = underlineThickness
-        canvas.drawRect(x, top, x + cellWidth, bottom, cursorPaint)
-      }
-      else -> {
-        cursorPaint.style = Paint.Style.FILL
-        cursorPaint.alpha = 170
-        canvas.drawRect(x, top, x + cellWidth, bottom, cursorPaint)
-        cursorPaint.alpha = 255
-      }
+    if (rect.stroke > 0f) {
+      cursorPaint.style = Paint.Style.STROKE
+      cursorPaint.strokeWidth = rect.stroke
+    } else {
+      cursorPaint.style = Paint.Style.FILL
     }
+    canvas.drawRect(x + rect.left, top + rect.top, x + rect.right, top + rect.bottom, cursorPaint)
+    if (style != CURSOR_STYLE_BAR && style != CURSOR_STYLE_UNDERLINE && style != CURSOR_STYLE_BLOCK_HOLLOW) {
+      drawCursorText(canvas, x, top)
+    }
+  }
+
+  /**
+   * The character under a block cursor, in the default background color as ghostty draws it, so
+   * the block never hides it.
+   */
+  private fun drawCursorText(canvas: Canvas, x: Float, top: Float) {
+    if (cursorY >= rowText.size || cursorX >= cols) return
+    val index = cursorY * cols + cursorX
+    if (index >= gridFlags.size) return
+    val flags = gridFlags[index]
+    val length = gridTextLen[index]
+    val offset = gridTextOff[index]
+    val chars = rowText[cursorY]
+    if (length == 0 || offset + length > chars.size) return
+    if (flags and FLAG_SPACER != 0 || flags and FLAG_INVISIBLE != 0) return
+    val codepoint = Character.codePointAt(chars, offset)
+    if (codepoint <= 0x20) return
+    // In the regular face whatever the cell's attributes, as the web view draws it.
+    val paint = paintFor(codepoint, 0)
+    val color = paint.color
+    paint.color = defaultBg
+    canvas.drawText(chars, offset, length, x, top + baseline, paint)
+    paint.color = color
   }
 
   // ── Input ──

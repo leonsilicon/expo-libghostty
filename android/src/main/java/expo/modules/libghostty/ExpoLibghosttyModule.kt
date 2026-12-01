@@ -12,11 +12,36 @@ class ExpoLibghosttyModule : Module() {
     Name("ExpoLibghostty")
 
     View(ExpoLibghosttyView::class) {
-      Events("onInput", "onResize", "onBell", "onTitleChange", "onDirectoryChange")
+      Events("onInput", "onResize", "onBell", "onTitleChange", "onDirectoryChange", "onCursorMove")
 
       // Base font size in dp (default 14); applied live, the grid reflows.
       Prop("fontSize") { view: ExpoLibghosttyView, size: Float ->
         view.setFontSize(size)
+      }
+
+      // The cell font, as React Native's Text resolves fontFamily (first family of a list).
+      Prop("fontFamily") { view: ExpoLibghosttyView, family: String? ->
+        view.setFontFamily(family)
+      }
+
+      // A fixed cell size in dp instead of the font's; null measures the font.
+      Prop("cell") { view: ExpoLibghosttyView, cell: TerminalCellRecord? ->
+        view.setCell(cell)
+      }
+
+      // Opacity of the default background (0–1), as ghostty's background-opacity.
+      Prop("backgroundOpacity") { view: ExpoLibghosttyView, opacity: Float? ->
+        view.setBackgroundOpacity(opacity)
+      }
+
+      // A cursor style over the program's: block, block_hollow, bar or underline.
+      Prop("cursorStyle") { view: ExpoLibghosttyView, style: String? ->
+        view.setCursorStyle(style)
+      }
+
+      // Bar width, underline height and hollow outline in dp.
+      Prop("cursorThickness") { view: ExpoLibghosttyView, thickness: Float? ->
+        view.setCursorThickness(thickness)
       }
 
       // Display-only: no focus, keyboard or input; touches reach the parent.
@@ -49,6 +74,11 @@ class ExpoLibghosttyModule : Module() {
         view.finish(exitCode)
       }
 
+      // Keyboard focus, as a tap gives it.
+      AsyncFunction("focus") { view: ExpoLibghosttyView ->
+        view.focusTerminal()
+      }
+
       OnViewDestroys { view: ExpoLibghosttyView ->
         view.destroy()
       }
@@ -58,6 +88,12 @@ class ExpoLibghosttyModule : Module() {
 
 internal class InvalidBase64Exception(cause: Throwable) :
   CodedException("expected base64-encoded terminal output", cause)
+
+internal class TerminalCellRecord : Record {
+  @Field val width: Float = 0f
+  @Field val height: Float = 0f
+  @Field val baseline: Float? = null
+}
 
 internal class TerminalThemeRecord : Record {
   @Field val background: String? = null

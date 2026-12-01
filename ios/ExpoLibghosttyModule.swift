@@ -41,6 +41,11 @@ public class ExpoLibghosttyModule: Module {
       AsyncFunction("finish") { (view: ExpoLibghosttyView, exitCode: UInt32) in
         view.finish(exitCode: exitCode)
       }.runOnQueue(.main)
+
+      // Keyboard focus, as a tap gives it.
+      AsyncFunction("focus") { (view: ExpoLibghosttyView) in
+        view.focus()
+      }.runOnQueue(.main)
     }
   }
 }

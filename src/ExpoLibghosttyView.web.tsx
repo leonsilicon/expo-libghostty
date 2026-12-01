@@ -14,13 +14,19 @@ import { decodeBase64, themeBackground, WebTerminal, type WebTerminalEvents } fr
 export default function TerminalView({
   ref,
   fontSize,
+  fontFamily,
+  cell,
   theme,
+  backgroundOpacity,
+  cursorStyle,
+  cursorThickness,
   readOnly = false,
   onInput,
   onResize,
   onBell,
   onTitleChange,
   onDirectoryChange,
+  onCursorMove,
   style,
   accessibilityLabel = 'Terminal',
   ...props
@@ -45,6 +51,7 @@ export default function TerminalView({
       onTitleChange: onTitleChange && ((title) => onTitleChange({ nativeEvent: { title } })),
       onDirectoryChange:
         onDirectoryChange && ((path) => onDirectoryChange({ nativeEvent: { path } })),
+      onCursorMove: onCursorMove && ((cursor) => onCursorMove({ nativeEvent: cursor })),
       onError: (error) => {
         console.error('expo-libghostty: could not load the terminal renderer', error);
         failure.current = { error };
@@ -53,10 +60,21 @@ export default function TerminalView({
     };
   });
 
+  const options = {
+    fontSize,
+    fontFamily,
+    cell,
+    theme,
+    backgroundOpacity,
+    cursorStyle,
+    cursorThickness,
+    readOnly,
+  };
+
   useEffect(() => {
     const element = host.current as unknown as HTMLElement | null;
     if (!element) return;
-    const instance = new WebTerminal(element, { fontSize, theme, readOnly }, () => events.current);
+    const instance = new WebTerminal(element, options, () => events.current);
     terminal.current = instance;
     return () => {
       instance.dispose();
@@ -66,7 +84,7 @@ export default function TerminalView({
   }, []);
 
   useEffect(() => {
-    terminal.current?.update({ fontSize, theme, readOnly });
+    terminal.current?.update(options);
   });
 
   useImperativeHandle(ref, (): TerminalViewRef => {
@@ -91,6 +109,7 @@ export default function TerminalView({
       write: (base64) => whenReady((view) => view.write(decodeBase64(base64))),
       writeText: (text) => whenReady((view) => view.writeText(text)),
       finish: (exitCode) => whenReady((view) => view.finish(exitCode)),
+      focus: () => whenReady((view) => view.focus()),
     };
   }, []);
 
@@ -100,7 +119,7 @@ export default function TerminalView({
       ref={host}
       accessibilityLabel={accessibilityLabel}
       style={[
-        { overflow: 'hidden', backgroundColor: themeBackground(theme) },
+        { overflow: 'hidden', backgroundColor: themeBackground(theme, backgroundOpacity) },
         style,
         // Pointers reach the views behind, so a ScrollView around it pans and wheels.
         readOnly && { pointerEvents: 'none' },

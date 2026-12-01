@@ -89,6 +89,11 @@ export function Terminal({ pty }) {
 | `<TerminalView>` prop | Description                                                                                                                         |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `fontSize`            | Base font size in density-independent units (default 14, clamped 4–64); pinch-to-zoom steps from it. Android and the web apply changes live (the grid reflows); iOS rebuilds the surface on change, resetting the grid — set it before mounting. |
+| `fontFamily`          | The cell font. On the web, a CSS `font-family` list; the view loads each listed face (declared with `@font-face` or `FontFace`) and redraws once they arrive, and the browser draws glyphs the first lacks with the next. On Android, the first family, resolved as React Native's `Text` resolves `fontFamily` (`assets/fonts/`, or `ReactFontManager.addCustomFont` as expo-font does); the bundled Symbols Nerd Font and system fonts cover what it lacks. iOS ignores it. |
+| `cell`                | `{ width, height, baseline? }` in dp (CSS pixels on the web): draws every cell this size, at whole device pixels, instead of measuring the font; `baseline` (from the cell's top) defaults to the font's, centered in any extra height. The grid still fits the view, so size the view to `cols × width` by `rows × height` for exactly that grid. iOS ignores it. |
+| `backgroundOpacity`   | Opacity of cells with the default background, 0–1 (default 1), as ghostty's `background-opacity`: what is behind the view shows through them, while text, cells with their own background and the cursor stay opaque. iOS ignores it. |
+| `cursorStyle`         | `block`, `block_hollow`, `bar` or `underline`: overrides the shape programs ask for (DECSCUSR). Unset, the program's shape is drawn (a block by default). `block_hollow` is the outline ghostty draws for an unfocused terminal. iOS ignores it. |
+| `cursorThickness`     | Width of a bar cursor, height of an underline and outline of a hollow block, in dp, as ghostty's `adjust-cursor-thickness`. Defaults: 2 dp on Android; 15% of the cell (at least 2 px) for bars and underlines and 1 px for hollow blocks on the web. iOS ignores it. |
 | `readOnly`            | Display-only terminal (default `false`): never takes focus or shows the keyboard, emits no `onInput`, and passes touches through to the views behind it — wrap it in a `ScrollView` to pan a grid larger than the screen. |
 | `theme`               | Terminal colors: `background`, `foreground`, `cursorColor`, `selectionBackground`, `selectionForeground`, and `palette` (overrides by index, 0–255; 0–15 on the web). Values use ghostty config syntax (hex or X11 names); invalid values are ignored with a warning. Android and the web apply the theme per view; on iOS it is app-wide. |
 | `onInput`             | User keyboard/IME input to forward to the PTY. `nativeEvent.data` is base64 bytes; `nativeEvent.text` is the same decoded as UTF-8. |
@@ -96,6 +101,7 @@ export function Terminal({ pty }) {
 | `onBell`              | BEL received (0x07).                                                                                                                |
 | `onTitleChange`       | Title set via OSC 0/2; `nativeEvent.title`.                                                                                          |
 | `onDirectoryChange`   | Working directory reported via OSC 7/9/1337; `nativeEvent.path` is passed through as sent (OSC 7 is a `file://` URI). Android and web only for now — the upstream iOS in-memory surface does not emit pwd actions. |
+| `onCursorMove`        | The cursor moved to another cell; `nativeEvent.col` and `nativeEvent.row` count from 0 at the top left of the visible grid. Reported after the frame that draws it there, so a host can place something over it. Android and web only. |
 | `ref`                 | Imperative handle (`TerminalViewRef`), methods below.                                                                               |
 
 | Ref method         | Description                                            |
@@ -103,6 +109,7 @@ export function Terminal({ pty }) {
 | `write(base64)`    | Feed base64-encoded PTY output into the terminal grid. |
 | `writeText(text)`  | Feed PTY output as UTF-8 text, for string-based wires. |
 | `finish(exitCode)` | Mark the underlying PTY as exited.                     |
+| `focus()`          | Give the terminal keyboard focus, as a tap would (Android also shows the soft keyboard). Does nothing for a `readOnly` terminal. |
 
 | Function                  | Description |
 | ------------------------- | ----------- |
@@ -116,7 +123,9 @@ platforms do:
 | Behavior                          | iOS (GhosttyKit)         | Android (libghostty-vt + Canvas)              | Web (ghostty-web)                          |
 | --------------------------------- | ------------------------ | --------------------------------------------- | ------------------------------------------ |
 | Rendering                         | Metal                    | Canvas/Skia, dirty-row bitmap patching         | 2D canvas, dirty rows each animation frame  |
-| Font                              | bundled font stack       | system monospace (Minikin fallback for CJK/emoji) | the browser's monospace stack (`ui-monospace`, SF Mono, Menlo, …) |
+| Font                              | bundled font stack       | system monospace (Minikin fallback for CJK/emoji), or `fontFamily` | the browser's monospace stack (`ui-monospace`, SF Mono, Menlo, …), or `fontFamily` |
+| `cell`, `backgroundOpacity`, `cursorStyle`, `cursorThickness`, `onCursorMove` | ❌ | ✅ | ✅ |
+| Block cursor                      | ✅ (ghostty)              | ✅ the character under it in the background color | ✅ the character under it in the background color |
 | Nerd Font private-use glyphs      | bundled font stack       | bundled Symbols Nerd Font Mono                 | ❌ unless the page provides a font          |
 | IME text input                    | ✅                        | ✅ (commitText; sticky Ctrl/Alt compose chords) | ✅ (composition events)                     |
 | Keyboard accessory bar            | ✅ sticky modifiers       | ✅ Esc/Ctrl/Alt/Tab/arrows/nav, sticky Ctrl/Alt | ❌ (hardware keyboard)                      |

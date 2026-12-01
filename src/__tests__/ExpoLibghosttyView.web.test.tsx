@@ -6,7 +6,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { TerminalViewProps, TerminalViewRef } from '../ExpoLibghostty.types';
 import TerminalView from '../ExpoLibghosttyView.web';
 import { setTerminalWasmUrl } from '../TerminalWasm';
-import { ghosttyTheme, resolveColor } from '../WebTerminal';
+import {
+  cursorRects,
+  fontFamilies,
+  ghosttyTheme,
+  resolveColor,
+  themeBackground,
+} from '../WebTerminal';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,19 +28,14 @@ const ghostty = vi.hoisted(() => {
     focused = false;
     disposed = false;
     onDataListener?: (data: string) => void;
-    renderer = {
-      getMetrics: () => ({
-        width: (this.options.fontSize as number) * 0.6,
-        height: (this.options.fontSize as number) * 1.2,
-        baseline: 10,
-      }),
-      remeasureFont() {},
-    };
+    fontChanges = 0;
+    renderer: FakeRenderer;
 
     constructor(options: Record<string, unknown>) {
       this.options = { ...options };
       this.cols = options.cols as number;
       this.rows = options.rows as number;
+      this.renderer = new FakeRenderer(this);
       terminals.push(this);
     }
 
@@ -62,9 +63,61 @@ const ghostty = vi.hoisted(() => {
       return { dispose() {} };
     }
 
+    handleFontChange() {
+      this.fontChanges++;
+    }
+
     dispose() {
       this.disposed = true;
     }
+  }
+  /** Records what is drawn, with the style each call used. */
+  class FakeContext {
+    fillStyle = '';
+    strokeStyle = '';
+    lineWidth = 1;
+    font = '';
+    canvas = { width: 1200, height: 800 };
+    calls: unknown[][] = [];
+    clearRect(...args: number[]) {
+      this.calls.push(['clearRect', ...args]);
+    }
+    fillRect(...args: number[]) {
+      this.calls.push(['fillRect', ...args, this.fillStyle]);
+    }
+    strokeRect(...args: number[]) {
+      this.calls.push(['strokeRect', ...args, this.strokeStyle, this.lineWidth]);
+    }
+    fillText(text: string, x: number, y: number) {
+      this.calls.push(['fillText', text, x, y, this.fillStyle, this.font]);
+    }
+  }
+  /** ghostty-web's canvas renderer: cells are 0.6 × 1.2 em, measured from the terminal's options. */
+  class FakeRenderer {
+    ctx = new FakeContext();
+    devicePixelRatio = 2;
+    theme: Record<string, string>;
+    currentBuffer: { getLine(y: number): object[] | null } | null = null;
+    constructor(private readonly terminal: FakeTerminal) {
+      this.theme = { cursor: '#ffffff', ...(terminal.options.theme as Record<string, string>) };
+    }
+    get fontSize() {
+      return this.terminal.options.fontSize as number;
+    }
+    get fontFamily() {
+      return this.terminal.options.fontFamily as string;
+    }
+    measureFont() {
+      return { width: this.fontSize * 0.6, height: this.fontSize * 1.2, baseline: 10 };
+    }
+    getMetrics() {
+      return this.measureFont();
+    }
+    remeasureFont() {}
+    renderLine() {}
+    renderCursor() {}
+    renderScrollbar() {}
+    clear() {}
   }
   return {
     Terminal: FakeTerminal,
@@ -319,6 +372,187 @@ describe('web TerminalView', () => {
 
     rerender({ theme: { background: '#202020' } });
     expect(ghostty.terminals).toHaveLength(2);
+  });
+});
+
+describe('web TerminalView styling', () => {
+  const calls = () => terminal().renderer.ctx.calls;
+  /** The view lays out at `width` × `height` CSS pixels, which `clientWidth` rounds. */
+  const resize = (width: number, height: number) => {
+    size = { width: Math.round(width), height: Math.round(height) };
+    act(() => observers.forEach((observe) => observe([], {} as ResizeObserver)));
+  };
+
+  it('draws every cell the size `cell` asks for, at whole device pixels', async () => {
+    const onResize = vi.fn();
+    await render({ fontSize: 10, cell: { width: 7.3, height: 15.26, baseline: 12 }, onResize });
+    await loaded();
+    // 7.3 and 15.26 at 2 device pixels per CSS pixel: 7.5 and 15.5.
+    expect(terminal().renderer.getMetrics()).toEqual({ width: 7.5, height: 15.5, baseline: 12 });
+    expect(onResize).toHaveBeenLastCalledWith({
+      nativeEvent: { cols: 86, rows: 31, cellWidth: 7.5, cellHeight: 15.5 },
+    });
+    // A view sized to a grid of these cells, at fractional CSS pixels, holds exactly that grid.
+    resize(81 * 7.5, 25 * 15.5);
+    expect([terminal().cols, terminal().rows]).toEqual([81, 25]);
+    resize(81 * 7.5 - 2, 25 * 15.5 - 2);
+    expect([terminal().cols, terminal().rows]).toEqual([80, 24]);
+  });
+
+  it('keeps the font baseline centered in a cell without one', async () => {
+    const { rerender } = await render({ fontSize: 10, cell: { width: 6, height: 15 } });
+    await loaded();
+    // The font's own cell is 12 px tall with its baseline at 10.
+    expect(terminal().renderer.getMetrics().baseline).toBe(11.5);
+    rerender({ fontSize: 10 });
+    expect(terminal().renderer.getMetrics()).toEqual({ width: 6, height: 12, baseline: 10 });
+  });
+
+  it('leaves a translucent default background to the view', async () => {
+    const { host, rerender } = await render({
+      fontSize: 10,
+      theme: { background: '#102030' },
+      backgroundOpacity: 0.5,
+    });
+    await loaded();
+    expect(host.style.backgroundColor).toBe('rgba(16, 32, 48, 0.5)');
+    expect(terminal().options.theme).toMatchObject({ background: 'rgba(0, 0, 0, 0)' });
+    expect(terminal().element!.style.backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    // Each row is cleared before ghostty-web paints it, so translucent fills never stack.
+    terminal().renderer.renderLine([], 2, 10);
+    expect(calls()).toEqual([['clearRect', 0, 24, 60, 12]]);
+
+    rerender({ fontSize: 10, theme: { background: '#102030' }, backgroundOpacity: 1 });
+    expect(terminal(0).disposed).toBe(true);
+    expect(terminal(1).options.theme).toMatchObject({ background: '#102030' });
+    expect(host.style.backgroundColor).toBe('rgb(16, 32, 48)');
+  });
+
+  it('draws the cursor style it is given over the one the output asks for', async () => {
+    const theme = { background: '#101010', cursorColor: '#ff0000' };
+    const { ref, rerender } = await render({
+      fontSize: 10,
+      theme,
+      cursorStyle: 'bar',
+      cursorThickness: 1.5,
+    });
+    await loaded();
+    await act(() => ref.current!.writeText('\x1b[4 q'));
+    expect(terminal().options.cursorStyle).toBe('bar');
+    terminal().renderer.renderCursor(2, 1);
+    expect(calls()).toEqual([['fillRect', 12, 12, 1.5, 12, '#ff0000']]);
+
+    rerender({ fontSize: 10, theme, cursorStyle: 'block_hollow', cursorThickness: 2 });
+    calls().length = 0;
+    terminal().renderer.renderCursor(2, 1);
+    // The outline stays inside the cell.
+    expect(calls()).toEqual([['strokeRect', 13, 13, 4, 10, '#ff0000', 2]]);
+
+    rerender({ fontSize: 10, theme });
+    calls().length = 0;
+    terminal().renderer.renderCursor(2, 1);
+    // Without a style, the output's underline, as thick as ghostty-web draws it.
+    expect(calls()).toEqual([['fillRect', 12, 22, 6, 2, '#ff0000']]);
+  });
+
+  it('draws the character under a block cursor in the background color', async () => {
+    await render({ fontSize: 10, fontFamily: 'Mono', theme: { background: '#101010' } });
+    await loaded();
+    const cell = (char: string) => ({ codepoint: char.codePointAt(0), grapheme_len: 0 });
+    terminal().renderer.currentBuffer = { getLine: () => [cell(' '), cell(' '), cell('x')] };
+    terminal().renderer.renderCursor(2, 1);
+    expect(calls()).toEqual([
+      ['fillRect', 12, 12, 6, 12, '#ffffff'],
+      ['fillText', 'x', 12, 22, '#101010', '10px Mono'],
+    ]);
+    calls().length = 0;
+    terminal().renderer.renderCursor(1, 1);
+    expect(calls()).toEqual([['fillRect', 6, 12, 6, 12, '#ffffff']]);
+  });
+
+  it('reports when the cursor moves to another cell', async () => {
+    const onCursorMove = vi.fn();
+    await render({ onCursorMove });
+    await loaded();
+    act(() => {
+      terminal().renderer.renderCursor(3, 4);
+      terminal().renderer.renderCursor(3, 4);
+      terminal().renderer.renderCursor(5, 4);
+    });
+    expect(onCursorMove.mock.calls).toEqual([
+      [{ nativeEvent: { col: 3, row: 4 } }],
+      [{ nativeEvent: { col: 5, row: 4 } }],
+    ]);
+  });
+
+  it('loads every font it is given, fallbacks included, and draws with them', async () => {
+    const fonts = {
+      load: vi.fn(async () => []),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+    try {
+      const family = '"VRCode Mono", Symbols, monospace';
+      const { rerender } = await render({ fontSize: 12, fontFamily: family });
+      await loaded();
+      expect(fonts.load.mock.calls).toEqual([
+        ['12px "VRCode Mono"'],
+        ['12px Symbols'],
+        ['12px monospace'],
+      ]);
+      expect(terminal().options.fontFamily).toBe(family);
+      rerender({ fontSize: 12, fontFamily: 'Other' });
+      expect(terminal().options.fontFamily).toBe('Other');
+      expect(fonts.load).toHaveBeenLastCalledWith('12px Other');
+      expect(ghostty.terminals).toHaveLength(1);
+    } finally {
+      Reflect.deleteProperty(document, 'fonts');
+    }
+  });
+
+  it('takes focus when asked, unless it is read-only', async () => {
+    const { ref, rerender } = await render({ readOnly: true });
+    await loaded();
+    await ref.current!.focus();
+    expect(terminal().focused).toBe(false);
+    rerender({ readOnly: false });
+    await ref.current!.focus();
+    expect(terminal().focused).toBe(true);
+  });
+});
+
+describe('web styling helpers', () => {
+  it('splits a CSS font-family list, keeping quoted names whole', () => {
+    expect(fontFamilies(' "A, B" , \'C\',D ,monospace')).toEqual([
+      '"A, B"',
+      "'C'",
+      'D',
+      'monospace',
+    ]);
+  });
+
+  it('paints the default background at its opacity', () => {
+    expect(themeBackground({ background: '#ff8000' }, 0.25)).toBe('rgba(255, 128, 0, 0.25)');
+    expect(themeBackground({ background: '#ff8000' }, 7)).toBe('#ff8000');
+    expect(themeBackground(undefined, Number.NaN)).toBe('#000000');
+  });
+
+  it('places bar, underline and hollow cursors as ghostty does', () => {
+    const cell = { width: 10, height: 20 };
+    expect(cursorRects('bar', cell, 3)).toMatchObject({ kind: 'fill', x: 0, width: 3, height: 20 });
+    expect(cursorRects('underline', cell, 3)).toMatchObject({ y: 17, width: 10, height: 3 });
+    expect(cursorRects('block_hollow', cell, 2)).toMatchObject({
+      kind: 'outline',
+      x: 1,
+      y: 1,
+      width: 8,
+      height: 18,
+    });
+    expect(cursorRects('block', cell, 3)).toMatchObject({ kind: 'fill', width: 10, height: 20 });
+    // ghostty-web's own thickness when none is given.
+    expect(cursorRects('bar', cell, undefined).width).toBe(2);
+    expect(cursorRects('underline', { width: 10, height: 40 }, undefined).height).toBe(6);
   });
 });
 

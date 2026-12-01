@@ -4,6 +4,34 @@
 
 ### 🎉 New features
 
+- Styling props, so a host can draw a terminal the way another renderer
+  draws it (Android and the web; iOS ignores them): `fontFamily` (a CSS
+  `font-family` list on the web, whose faces the view loads; the first
+  family, resolved as React Native's `Text` resolves it, on Android),
+  `cell` (a fixed cell size and baseline instead of the font's, at whole
+  device pixels), `backgroundOpacity` (ghostty's `background-opacity`:
+  default-background cells let what is behind the view show through),
+  `cursorStyle` (`block`, `block_hollow`, `bar` or `underline`, over the
+  program's DECSCUSR shape) and `cursorThickness` (ghostty's
+  `adjust-cursor-thickness`).
+- `onCursorMove` reports the cursor's cell after each frame that moves it,
+  on Android and the web.
+- `ref.focus()` gives the terminal keyboard focus, as a tap would, on every
+  platform.
+
+### 🐛 Bug fixes
+
+- A block cursor no longer hides the character under it: Android and the
+  web draw it in the background color, as ghostty does (Android drew a
+  translucent block over it; the web drew an opaque one).
+- The web view fits a view sized to whole cells at fractional CSS pixels
+  exactly: it allows for `clientWidth` rounding the view's size.
+- Android's hollow block cursor stays inside its cell.
+
+## 0.10.0 — 2026-12-01
+
+### 🎉 New features
+
 - Web support: `TerminalView` renders with
   [ghostty-web](https://github.com/coder/ghostty-web) 0.4 (libghostty-vt in
   WebAssembly on a 2D canvas) under React Native Web, behind the same props

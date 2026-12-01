@@ -28,6 +28,7 @@ export default function TerminalView({ ref, onResize, ...props }: TerminalViewPr
       write: whenReady((base64: string) => native.current!.write(base64)),
       writeText: whenReady((text: string) => native.current!.writeText(text)),
       finish: whenReady((exitCode: number) => native.current!.finish(exitCode)),
+      focus: whenReady(() => native.current!.focus()),
     };
   }, []);
 

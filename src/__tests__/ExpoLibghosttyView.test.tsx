@@ -12,6 +12,7 @@ const native = vi.hoisted(() => ({
   write: vi.fn<(base64: string) => Promise<void>>(),
   writeText: vi.fn<(text: string) => Promise<void>>(),
   finish: vi.fn<(exitCode: number) => Promise<void>>(),
+  focus: vi.fn<() => Promise<void>>(),
   onResize: undefined as ((event: { nativeEvent: TerminalResizeEvent }) => void) | undefined,
 }));
 
@@ -28,6 +29,7 @@ vi.mock('expo', async () => {
           write: native.write,
           writeText: native.writeText,
           finish: native.finish,
+          focus: native.focus,
         }));
         return null;
       },
@@ -57,6 +59,7 @@ beforeEach(() => {
   native.write.mockResolvedValue();
   native.writeText.mockResolvedValue();
   native.finish.mockResolvedValue();
+  native.focus.mockResolvedValue();
 });
 
 afterEach(() => {
@@ -73,12 +76,15 @@ describe('TerminalView imperative queue', () => {
     const write = ref.current!.write('AAAA');
     const writeText = ref.current!.writeText('hello');
     const finish = ref.current!.finish(0);
+    const focus = ref.current!.focus();
     expect(native.write).not.toHaveBeenCalled();
+    expect(native.focus).not.toHaveBeenCalled();
     expect(native.writeText).not.toHaveBeenCalled();
     expect(native.finish).not.toHaveBeenCalled();
 
     fireResize();
-    await Promise.all([write, writeText, finish]);
+    await Promise.all([write, writeText, finish, focus]);
+    expect(native.focus).toHaveBeenCalledTimes(1);
     expect(native.write).toHaveBeenCalledWith('AAAA');
     expect(native.writeText).toHaveBeenCalledWith('hello');
     expect(native.finish).toHaveBeenCalledWith(0);

@@ -116,6 +116,12 @@ class ExpoLibghosttyView: ExpoView {
   func finish(exitCode: UInt32) {
     session?.finish(exitCode: exitCode, runtimeMilliseconds: 0)
   }
+
+  /// Takes keyboard focus, as a tap does; a read-only terminal never takes it.
+  func focus() {
+    guard !readOnly else { return }
+    _ = terminalView.becomeFirstResponder()
+  }
 }
 
 // Terminal effects (OSC escapes) surfaced as component events.
