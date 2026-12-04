@@ -1,9 +1,6 @@
 name: Release
 
-# The fork does not publish to npm (the name belongs to upstream). A version
-# tag packs the module and attaches the tarball to a GitHub release, which
-# consumers install by URL:
-#   https://github.com/leonsilicon/expo-libghostty/releases/download/v<version>/expo-libghostty-<version>.tgz
+# A version tag packs the module and attaches the tarball to a GitHub release.
 
 on:
   push:

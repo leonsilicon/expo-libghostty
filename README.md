@@ -7,8 +7,7 @@
 > Fork of [arcboxlabs/expo-libghostty](https://github.com/arcboxlabs/expo-libghostty)
 > kept current for Expo SDK 58: libghostty-spm 2.2, DisplayLink 3,
 > libghostty-vt 1.0, plus a `readOnly` mode and cell metrics on resize for
-> display-only terminals, and a web view. Releases are GitHub release
-> tarballs, not npm.
+> display-only terminals, and a web view.
 
 Ghostty terminal view for Expo / React Native, powered by
 [libghostty](https://ghostty.org) — on iOS via
@@ -42,21 +41,19 @@ through the native view DSL. The package requires Expo 58.0.21 or newer.
 
 ## Install
 
-Install the release tarball by URL:
-
 ```sh
-npm install https://github.com/leonsilicon/expo-libghostty/releases/download/v0.11.0/expo-libghostty-0.11.0.tgz
+npm install @leonsilicon/expo-libghostty
 ```
 
 The prebuilt `GhosttyKit.xcframework` (~50 MB, iOS) and Android
 `libghostty-vt` static libraries are downloaded checksum-pinned by a
 `postinstall` script. Bun runs it only for packages listed in
-`trustedDependencies` (add `"expo-libghostty"`), and pnpm blocks dependency
+`trustedDependencies` (add `"@leonsilicon/expo-libghostty"`), and pnpm blocks dependency
 build scripts by default — allow it in `pnpm-workspace.yaml`:
 
 ```yaml
 allowBuilds:
-  expo-libghostty: true
+  '@leonsilicon/expo-libghostty': true
 ```
 
 ## Usage
@@ -64,7 +61,7 @@ allowBuilds:
 All byte payloads are base64 strings.
 
 ```tsx
-import { TerminalView, TerminalViewRef } from 'expo-libghostty';
+import { TerminalView, type TerminalViewRef } from '@leonsilicon/expo-libghostty';
 import { useRef } from 'react';
 
 export function Terminal({ pty }) {
@@ -176,9 +173,9 @@ render-state loop to Kotlin, which paints the grid with Canvas/Skia
 **`pod install` fails on a missing `GhosttyKit.xcframework`, or the Android
 build can't find `libghostty-vt.a`.** The `postinstall` script that fetches
 them didn't run — pnpm blocks dependency build scripts unless
-`expo-libghostty` is in `allowBuilds:` (see Install), and `--ignore-scripts`
+`@leonsilicon/expo-libghostty` is in `allowBuilds:` (see Install), and `--ignore-scripts`
 skips it under any package manager. Fix the config and reinstall, or run
-`node node_modules/expo-libghostty/scripts/download-xcframework.mjs` and
+`node node_modules/@leonsilicon/expo-libghostty/scripts/download-xcframework.mjs` and
 `…/download-android-libs.mjs` by hand.
 
 **Install fails with `download failed: HTTP …` or `checksum mismatch`.**

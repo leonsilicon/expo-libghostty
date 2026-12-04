@@ -1,5 +1,5 @@
 {
-  "name": "expo-libghostty",
+  "name": "@leonsilicon/expo-libghostty",
   "version": "0.11.1",
   "description": "Ghostty terminal view for Expo / React Native (iOS, Android and web), powered by libghostty",
   "main": "build/index.js",
@@ -23,7 +23,10 @@
     "ghostty",
     "libghostty"
   ],
-  "repository": "https://github.com/leonsilicon/expo-libghostty",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/leonsilicon/expo-libghostty.git"
+  },
   "bugs": {
     "url": "https://github.com/leonsilicon/expo-libghostty/issues"
   },
@@ -47,6 +50,9 @@
     "expo": ">=58.0.21",
     "react": "*",
     "react-native": "*"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "dependencies": {
     "ghostty-web": "0.4.0"

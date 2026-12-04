@@ -1,4 +1,4 @@
-import { TerminalView, TerminalViewRef } from 'expo-libghostty';
+import { TerminalView, type TerminalViewRef } from '@leonsilicon/expo-libghostty';
 import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 

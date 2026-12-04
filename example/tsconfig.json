@@ -3,8 +3,8 @@
   "compilerOptions": {
     "strict": true,
     "paths": {
-      "expo-libghostty": ["../src/index"],
-      "expo-libghostty/*": ["../src/*"]
+      "@leonsilicon/expo-libghostty": ["../src/index"],
+      "@leonsilicon/expo-libghostty/*": ["../src/*"]
     }
   }
 }

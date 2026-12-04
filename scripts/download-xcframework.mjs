@@ -5,8 +5,8 @@
 // SHA256-verified against the same checksum the upstream SPM binary target pins.
 //
 // pnpm users: pnpm blocks dependency postinstall scripts by default — allow
-// `expo-libghostty` (e.g. `allowBuilds` in pnpm-workspace.yaml) or run
-// `node node_modules/expo-libghostty/scripts/download-xcframework.mjs` manually.
+// `@leonsilicon/expo-libghostty` (e.g. `allowBuilds` in pnpm-workspace.yaml) or run
+// `node node_modules/@leonsilicon/expo-libghostty/scripts/download-xcframework.mjs` manually.
 
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';

@@ -20,7 +20,7 @@ config.resolver.nodeModulesPaths = [
 ];
 
 config.resolver.extraNodeModules = {
-  'expo-libghostty': '..',
+  '@leonsilicon/expo-libghostty': '..',
 };
 
 config.watchFolders = [path.resolve(__dirname, '..')];
