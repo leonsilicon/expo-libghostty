@@ -1,9 +1,9 @@
 import ExpoModulesCore
 
-public class ExpoLibghosttyModule: Module {
+@ExpoModule("ExpoLibghostty")
+public final class ExpoLibghosttyModule: Module {
   public func definition() -> ModuleDefinition {
-    Name("ExpoLibghostty")
-
+    // SDK 58 registers native views and their ref methods through the view DSL.
     View(ExpoLibghosttyView.self) {
       Events("onInput", "onResize", "onBell", "onTitleChange", "onDirectoryChange")
 

@@ -37,6 +37,9 @@ to WebAssembly, drawn on a canvas).
 **Platforms:** iOS 16.4+, Android (arm64-v8a / x86_64; Expo SDK 58), and the
 web through React Native Web.
 
+The iOS module uses Expo Modules 2.0 registration and registers `TerminalView`
+through the native view DSL. The package requires Expo 58.0.21 or newer.
+
 ## Install
 
 Install the release tarball by URL:

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unpublished
+## 0.11.1
+
+- Use Expo Modules 2.0 registration on iOS while preserving the terminal
+  view's props, events, and ref methods. Requires Expo 58.0.21 or newer.
+
+## 0.11.0 — 2026-12-01
 
 ### 🎉 New features
 
