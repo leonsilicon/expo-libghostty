@@ -1,5 +1,5 @@
 // JNI bridge between expo.modules.libghostty.GhosttyVt and libghostty-vt
-// (1.0 C API; see vendor-manifest.json for the pinned release).
+// (1.x C API; see vendor-manifest.json for the pinned release).
 //
 // One native handle owns a terminal, its render state, reusable row/cell
 // iterators, and a key encoder. All calls come from the Android main thread

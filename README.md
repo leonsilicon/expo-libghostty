@@ -161,9 +161,11 @@ dependencies this layer disappears in favor of the upstream package.
 
 On Android, `android/vendor/` holds per-ABI `libghostty-vt.a` static
 libraries plus the matching C headers, cross-compiled from ghostty's
-`vt-1.0.2` release tag (libghostty-vt 1.0, the stable C API; Zig 0.17.1 +
-NDK r27) by the `build-android-libs.yml` workflow; `vendor-manifest.json`
-pins the commit and the tarball checksum. A thin JNI shim
+`vt-1.1.0` release tag (libghostty-vt 1.1, the stable C API; Zig 0.17.1 +
+NDK r27, SIMD on) by the `build-android-libs.yml` workflow; `vendor-manifest.json`
+pins the commit and the tarball checksum. The archives define no libc
+allocator or memory functions (the workflow checks), so they link into any
+shared library without replacing bionic's, and need no libc++ at runtime. A thin JNI shim
 (`android/src/main/cpp/ghostty_jni.cpp`) exposes the terminal +
 render-state loop to Kotlin, which paints the grid with Canvas/Skia
 (`GhosttyTerminalView.kt`).

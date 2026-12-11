@@ -5,7 +5,7 @@ Synced by `scripts/sync-vendor.sh` from the tags pinned in
 
 | Directory | Upstream | Tag |
 | --- | --- | --- |
-| `GhosttyKit/`, `GhosttyTerminal/` | https://github.com/Lakr233/libghostty-spm.git | 2.2.2026113001 |
+| `GhosttyKit/`, `GhosttyTerminal/` | https://github.com/Lakr233/libghostty-spm.git | 2.2.2026120701 |
 | `DisplayLink/` | https://github.com/Lakr233/DisplayLink.git | 3.0.1 |
 
 Licenses: `LICENSE-libghostty-spm.txt`, `LICENSE-DisplayLink.txt` (both MIT).

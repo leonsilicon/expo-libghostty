@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### 🐛 Bug fixes
+
+- Android: `libghostty-vt.a` no longer replaces the host library's `calloc`
+  and `free`. Built with `-Dsimd=false`, ghostty linked no libc and exported
+  weak stand-ins for them (`calloc` returned null); a shared library linking
+  the archive bound its own `calloc` calls to them, so an app that allocated
+  through `calloc` in that library (such as Rust code) aborted at launch.
+  The archive is now built with SIMD on, which links libc, and Zig's bundled
+  `memcpy`/`memset`/`memmove` are made local, so every libc call resolves to
+  bionic. `build-android-libs.yml` fails if an archive defines any libc
+  allocator or memory function. The archive needs no libc++.
+
+### 💡 Others
+
+- Vendor bumps: libghostty-vt `vt-1.0.2` → `vt-1.1.0` (Android; the C API
+  changes are additions, so the JNI shim is unchanged) and libghostty-spm
+  2.2.2026113001 → 2.2.2026120701 (iOS; XCFramework from ghostty
+  `e92100b9874c`, vendored Swift sources unchanged).
+
 ## 0.11.1
 
 - The fork is available on npm as `@leonsilicon/expo-libghostty`.

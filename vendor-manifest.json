@@ -1,10 +1,10 @@
 {
   "libghostty-spm": {
     "repo": "https://github.com/Lakr233/libghostty-spm.git",
-    "tag": "2.2.2026113001",
+    "tag": "2.2.2026120701",
     "xcframework": {
-      "url": "https://github.com/Lakr233/libghostty-spm/releases/download/upstream.4344d66ff2b8/GhosttyKit.xcframework.zip",
-      "sha256": "113a9d384005f5c6e9ab36e6cda1994ea98d28d3fb0712153b11584156f16ada"
+      "url": "https://github.com/Lakr233/libghostty-spm/releases/download/upstream.e92100b9874c/GhosttyKit.xcframework.zip",
+      "sha256": "a80aeef0fe520f19d394a0cb692ec02070e7a63987d6fc3305d7bb1ca6dc97aa"
     }
   },
   "DisplayLink": {
@@ -13,11 +13,11 @@
   },
   "libghostty-vt": {
     "repo": "https://github.com/ghostty-org/ghostty.git",
-    "tag": "vt-1.0.2",
-    "commit": "573c4a21e02311ae87844af26b6a7a179f82858e",
+    "tag": "vt-1.1.0",
+    "commit": "58deb5fb92503433c9da25047f9e7932b0ef1a2c",
     "android": {
-      "url": "https://github.com/leonsilicon/expo-libghostty/releases/download/storage.libghostty-vt.573c4a21e023.r1/libghostty-vt-android-573c4a21e023-r1.tar.gz",
-      "sha256": "655b3f6708d5d77b871d167b4d8908eecf6003890c401fccf62ab6e6472507b7"
+      "url": "https://github.com/leonsilicon/expo-libghostty/releases/download/storage.libghostty-vt.58deb5fb9250.r2/libghostty-vt-android-58deb5fb9250-r2.tar.gz",
+      "sha256": "8159619be9ed96c8203f6c988a89befbf3c853f9af110d825f3bc736e1a05814"
     }
   }
 }
