@@ -11,8 +11,8 @@ on:
       ghostty_commit:
         description: ghostty commit to build (pin a vt-X.Y.Z release tag's commit)
         required: true
-        # vt-1.0.2 (libghostty-vt 1.0, the stable C API).
-        default: 573c4a21e02311ae87844af26b6a7a179f82858e
+        # vt-1.1.0 (libghostty-vt 1.1, the stable C API).
+        default: 58deb5fb92503433c9da25047f9e7932b0ef1a2c
 
 permissions:
   contents: write
@@ -25,6 +25,9 @@ env:
   # Symbols-only Nerd Font bundled as an AAR asset for PUA glyph cells.
   NERD_FONTS_VERSION: v3.4.0
   NERD_FONTS_SHA256: 8e617904b980fe3648a4b116808788fe50c99d2d495376cb7c0badbd8a564c47
+  # libc functions the archives must never define: a consumer's .so would
+  # bind to the archive's copy instead of bionic's.
+  LIBC_SYMBOLS: malloc calloc realloc free posix_memalign memalign aligned_alloc memcpy memset memmove
 
 jobs:
   build:
@@ -44,20 +47,88 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "NDK_BIN=$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_ENV"
 
-      # -Dsimd=false drops the simdutf/highway C++ SIMD paths; lib-vt then
-      # only needs uucode + compiler_rt (matches the locally verified build).
+      # -Dsimd=true (ghostty's default) is required, not just faster. It makes
+      # ghostty's vt_c module link libc (GhosttyZig.zig: link_libc = simd).
+      # Without libc, ghostty's wuffs package (pkg/wuffs/src/main.zig) exports
+      # weak stand-ins for calloc (returns null) and free (no-op), and a
+      # consumer's shared library linking this archive binds every calloc in
+      # it to them instead of bionic's: VRCode's Rust .so aborted at launch on
+      # the first allocation. The vendored simdutf/highway build in no-libcxx
+      # mode (SIMDUTF_NO_LIBCXX / HWY_NO_LIBCXX), so the SIMD UTF-8 paths need
+      # no libc++ at runtime; the step below lists any C++ runtime imports.
       - name: Build arm64-v8a
         working-directory: ghostty
         run: |
-          zig build -Demit-lib-vt -Dtarget=aarch64-linux-android -Dsimd=false \
+          zig build -Demit-lib-vt -Dtarget=aarch64-linux-android -Dsimd=true \
             -Doptimize=ReleaseFast --prefix out-arm64-v8a
 
       - name: Build x86_64
         working-directory: ghostty
         run: |
-          zig build -Demit-lib-vt -Dtarget=x86_64-linux-android -Dsimd=false \
+          zig build -Demit-lib-vt -Dtarget=x86_64-linux-android -Dsimd=true \
             -Doptimize=ReleaseFast --prefix out-x86_64
+
+      # Zig bundles compiler_rt into the archive, and its memcpy/memset/memmove
+      # are weak global definitions: a consumer's .so would bind its calls to
+      # them rather than bionic's. Localizing keeps them for the object that
+      # defines them and leaves every other reference to libc.
+      - name: Localize libc symbols
+        working-directory: ghostty
+        run: |
+          localize=()
+          for name in $LIBC_SYMBOLS; do localize+=("--localize-symbol=$name"); done
+          for abi in arm64-v8a x86_64; do
+            archive="out-$abi/lib/libghostty-vt.a"
+            echo "$abi: libc names defined before localizing:"
+            "$NDK_BIN/llvm-nm" --defined-only -A "$archive" \
+              | awk -v names=" $LIBC_SYMBOLS " 'index(names, " " $NF " ")'
+            "$NDK_BIN/llvm-objcopy" "${localize[@]}" "$archive"
+            "$NDK_BIN/llvm-ranlib" "$archive"
+          done
+
+      # Fails the run if either archive still has a global or weak definition
+      # of a libc allocator or memory function.
+      - name: Check for libc symbol definitions
+        working-directory: ghostty
+        run: |
+          status=0
+          for abi in arm64-v8a x86_64; do
+            archive="out-$abi/lib/libghostty-vt.a"
+            defs=$("$NDK_BIN/llvm-nm" --defined-only -A "$archive" \
+              | awk -v names=" $LIBC_SYMBOLS " \
+                  'index(names, " " $NF " ") && $(NF-1) ~ /^([A-Z]|v|w)$/')
+            if [ -n "$defs" ]; then
+              echo "::error::$abi libghostty-vt.a defines libc symbols"
+              echo "$defs"
+              status=1
+            else
+              echo "$abi: no global or weak definition of: $LIBC_SYMBOLS"
+            fi
+          done
+          exit $status
+
+      # Informational: what the archives import from outside themselves, and
+      # whether any of it is the C++ runtime (libc++/libc++abi/unwinder).
+      - name: List external imports
+        working-directory: ghostty
+        run: |
+          for abi in arm64-v8a x86_64; do
+            archive="out-$abi/lib/libghostty-vt.a"
+            "$NDK_BIN/llvm-nm" --defined-only -j "$archive" | grep -v ':$' | sort -u > defined.txt
+            "$NDK_BIN/llvm-nm" -u -j "$archive" | grep -v ':$' | sed '/^$/d' | sort -u > undefined.txt
+            comm -23 undefined.txt defined.txt > imports.txt
+            cxx=$(grep -E '^(_Z|__cxa_|__gxx_|_Unwind_)' imports.txt || true)
+            echo "$abi imports $(wc -l < imports.txt) symbols:"
+            tr '\n' ' ' < imports.txt; echo
+            if [ -n "$cxx" ]; then
+              echo "::warning::$abi libghostty-vt.a imports C++ runtime symbols"
+              echo "$cxx"
+            else
+              echo "$abi: no C++ runtime imports"
+            fi
+          done
 
       - name: Fetch Nerd Font symbols
         run: |
@@ -96,7 +167,7 @@ jobs:
           gh release create "${{ steps.pack.outputs.tag }}" \
             --repo "$GITHUB_REPOSITORY" \
             --title "libghostty-vt android (${{ inputs.ghostty_commit }})" \
-            --notes "libghostty-vt.a for arm64-v8a + x86_64, ghostty commit ${{ steps.pack.outputs.commit }}, Zig $ZIG_VERSION, NDK $NDK_VERSION, -Dsimd=false; Symbols Nerd Font Mono $NERD_FONTS_VERSION" \
+            --notes "libghostty-vt.a for arm64-v8a + x86_64, ghostty commit ${{ steps.pack.outputs.commit }}, Zig $ZIG_VERSION, NDK $NDK_VERSION, -Dsimd=true, libc symbols localized; Symbols Nerd Font Mono $NERD_FONTS_VERSION" \
             "${{ steps.pack.outputs.tarball }}" || \
           gh release upload "${{ steps.pack.outputs.tag }}" \
             --repo "$GITHUB_REPOSITORY" --clobber \
