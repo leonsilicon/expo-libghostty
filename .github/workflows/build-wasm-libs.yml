@@ -1,0 +1,99 @@
+name: Build wasm32 libghostty-vt
+
+# Builds libghostty-vt.a for wasm32-freestanding from a pinned ghostty commit
+# and uploads the tarball to a storage release. VRCode's terminal_vt crate
+# links it into Rust's wasm32-unknown-unknown builds and pins the printed
+# URL and sha256 in its build.rs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ghostty_commit:
+        description: ghostty commit to build (the Android archive's commit)
+        required: true
+        # vt-1.1.0 (libghostty-vt 1.1, the stable C API).
+        default: 58deb5fb92503433c9da25047f9e7932b0ef1a2c
+
+permissions:
+  contents: write
+
+env:
+  ZIG_VERSION: 0.17.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ghostty-org/ghostty
+          ref: ${{ inputs.ghostty_commit }}
+          path: ghostty
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      # Freestanding has no libc, so SIMD (which links libc) is off. Ghostty
+      # also leaves out Kitty graphics there, for want of a clock. Logging
+      # compiles out in ReleaseFast, so the archive imports only the
+      # linker-provided __stack_pointer and __indirect_function_table.
+      - name: Build wasm32
+        working-directory: ghostty
+        run: |
+          zig build -Demit-lib-vt -Dtarget=wasm32-freestanding -Dsimd=false \
+            -Doptimize=ReleaseFast --prefix out-wasm32
+
+      - name: List external imports
+        working-directory: ghostty
+        run: |
+          nm=$(command -v llvm-nm || ls /usr/bin/llvm-nm-* | sort -V | tail -1)
+          archive=out-wasm32/lib/libghostty-vt.a
+          "$nm" --defined-only -j "$archive" | grep -v ':$' | sort -u > defined.txt
+          "$nm" -u -j "$archive" | grep -v ':$' | sed '/^$/d' | sort -u > undefined.txt
+          comm -23 undefined.txt defined.txt > imports.txt
+          echo "wasm32 imports $(wc -l < imports.txt) symbols:"
+          cat imports.txt
+          unexpected=$(grep -vxE '__stack_pointer|__indirect_function_table' imports.txt || true)
+          if [ -n "$unexpected" ]; then
+            echo "::error::wasm32 libghostty-vt.a imports unexpected symbols"
+            echo "$unexpected"
+            exit 1
+          fi
+
+      - name: Assemble tarball
+        id: pack
+        working-directory: ghostty
+        run: |
+          short=$(git rev-parse --short=12 HEAD)
+          stage=$(mktemp -d)
+          mkdir -p "$stage/wasm32"
+          cp out-wasm32/lib/libghostty-vt.a "$stage/wasm32/"
+          # Zig installs no headers for this target; they are target-independent.
+          cp -R include "$stage/include"
+          tarball="libghostty-vt-wasm32-$short-r$GITHUB_RUN_NUMBER.tar.gz"
+          tar -czf "$tarball" -C "$stage" wasm32 include
+          echo "tag=storage.libghostty-vt-wasm32.$short.r$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          shasum -a 256 "$tarball"
+
+      - name: Upload to storage release
+        working-directory: ghostty
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.pack.outputs.tag }}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "libghostty-vt wasm32 (${{ inputs.ghostty_commit }})" \
+            --notes "libghostty-vt.a for wasm32-freestanding, ghostty commit ${{ steps.pack.outputs.commit }}, Zig $ZIG_VERSION, ReleaseFast, -Dsimd=false, no Kitty graphics" \
+            "${{ steps.pack.outputs.tarball }}" || \
+          gh release upload "${{ steps.pack.outputs.tag }}" \
+            --repo "$GITHUB_REPOSITORY" --clobber \
+            "${{ steps.pack.outputs.tarball }}"
+
+      - name: Print pin
+        working-directory: ghostty
+        run: |
+          echo "url: https://github.com/$GITHUB_REPOSITORY/releases/download/${{ steps.pack.outputs.tag }}/${{ steps.pack.outputs.tarball }}"
+          echo "sha256: $(shasum -a 256 ${{ steps.pack.outputs.tarball }} | cut -d' ' -f1)"
