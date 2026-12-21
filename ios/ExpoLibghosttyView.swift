@@ -102,6 +102,25 @@ class ExpoLibghosttyView: ExpoView {
     addSubview(terminalView)
   }
 
+  private var snapshot: TerminalSnapshot?
+  private var snapshotRevision = 0
+  private var snapshotRequest = 0
+
+  @MainActor
+  func fetchSnapshot(url: String, key: String?, terminal: String) async throws -> [String: Any] {
+    snapshotRequest += 1
+    let request = snapshotRequest
+    let loaded = try await TerminalSnapshot.load(url: url, key: key, terminal: terminal)
+    guard request == snapshotRequest else { throw CancellationError() }
+    snapshot = loaded
+    snapshotRevision += 1
+    return loaded.metadata.merging(["revision": snapshotRevision]) { _, new in new }
+  }
+
+  func showSnapshot(revision: Int) {
+    if revision == snapshotRevision, let snapshot { write(snapshot.redraw) }
+  }
+
   /// Feed PTY output (terminal.output on the wire) into the grid.
   func write(_ data: Data) {
     session?.receive(data)

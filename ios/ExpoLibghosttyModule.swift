@@ -37,6 +37,20 @@ public final class ExpoLibghosttyModule: Module {
         view.write(text)
       }.runOnQueue(.main)
 
+      AsyncFunction("fetchSnapshot") { (view: ExpoLibghosttyView, url: String, key: String?, terminal: String, promise: Promise) in
+        Task { @MainActor in
+          do {
+            try await promise.resolve(view.fetchSnapshot(url: url, key: key, terminal: terminal))
+          } catch {
+            promise.reject("ERR_TERMINAL_SNAPSHOT", error.localizedDescription)
+          }
+        }
+      }.runOnQueue(.main)
+
+      AsyncFunction("showSnapshot") { (view: ExpoLibghosttyView, revision: Int) in
+        view.showSnapshot(revision: revision)
+      }.runOnQueue(.main)
+
       // PTY exited.
       AsyncFunction("finish") { (view: ExpoLibghosttyView, exitCode: UInt32) in
         view.finish(exitCode: exitCode)

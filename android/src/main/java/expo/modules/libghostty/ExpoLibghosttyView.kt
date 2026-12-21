@@ -132,6 +132,26 @@ class ExpoLibghosttyView(context: Context, appContext: AppContext) :
     palette = theme?.palette?.toTypedArray()
   )
 
+  private var snapshot: TerminalSnapshot? = null
+  private var snapshotRevision = 0
+  private var snapshotRequest = 0
+
+  internal suspend fun fetchSnapshot(url: String, key: String?, terminal: String): Map<String, Any> {
+    val request = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) { ++snapshotRequest }
+    val loaded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      TerminalSnapshot.load(url, key, terminal)
+    }
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+      check(request == snapshotRequest) { "Terminal snapshot was superseded." }
+      snapshot = loaded
+      loaded.metadata + ("revision" to ++snapshotRevision)
+    }
+  }
+
+  internal fun showSnapshot(revision: Int) {
+    if (snapshotRevision == revision) snapshot?.let { write(it.redraw) }
+  }
+
   /** Feed PTY output (terminal.output on the wire) into the grid. */
   fun write(data: ByteArray) = terminal.write(data)
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.13.0 — 2026-12-20
+
+### 🎉 New features
+
+- `ref.writeFile(name)` (Android): read a single PTY chunk (`pty-*.vt`, up to
+  256 KiB) from `cacheDir/terminal-output`, feed it into the terminal grid,
+  and delete the file.
+- `ref.fetchSnapshot(url, key, terminal)` and `ref.showSnapshot(revision)`
+  (iOS and Android): fetch a terminal's VT snapshot natively (without
+  following redirects or crossing the JavaScript bridge), return its
+  metadata and revision, and redraw the stored snapshot matching that
+  revision.
+- `TerminalView`'s imperative queue now preserves return values for queued
+  ref methods.
+
 ## 0.12.0 — 2026-12-10
 
 ### 🐛 Bug fixes

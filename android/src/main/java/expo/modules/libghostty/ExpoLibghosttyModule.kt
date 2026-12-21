@@ -1,7 +1,11 @@
 package expo.modules.libghostty
 
 import android.util.Base64
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import expo.modules.kotlin.exception.CodedException
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
@@ -67,6 +71,31 @@ class ExpoLibghosttyModule : Module() {
       // PTY output as UTF-8 text → terminal grid.
       AsyncFunction("writeText") { view: ExpoLibghosttyView, text: String ->
         view.write(text.toByteArray(Charsets.UTF_8))
+      }
+
+      // Read a single app-cache PTY chunk as native bytes, then release the file.
+      AsyncFunction("writeFile") Coroutine { view: ExpoLibghosttyView, name: String ->
+        require(name.startsWith("pty-") && name.endsWith(".vt") && name.all {
+          it.isLetterOrDigit() || it == '-' || it == '.'
+        }) { "Invalid cached terminal output." }
+        val output = withContext(Dispatchers.IO) {
+          val file = File(File(view.context.cacheDir, "terminal-output"), name)
+          try {
+            require(file.length() in 1L..262_144L) { "Invalid cached terminal output size." }
+            file.readBytes()
+          } finally {
+            file.delete()
+          }
+        }
+        withContext(Dispatchers.Main.immediate) { view.write(output) }
+      }
+
+      AsyncFunction("fetchSnapshot") Coroutine { view: ExpoLibghosttyView, url: String, key: String?, terminal: String ->
+        view.fetchSnapshot(url, key, terminal)
+      }
+
+      AsyncFunction("showSnapshot") { view: ExpoLibghosttyView, revision: Int ->
+        view.showSnapshot(revision)
       }
 
       // PTY exited.

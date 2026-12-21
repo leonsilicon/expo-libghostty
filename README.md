@@ -106,10 +106,13 @@ export function Terminal({ pty }) {
 
 | Ref method         | Description                                            |
 | ------------------ | ------------------------------------------------------ |
-| `write(base64)`    | Feed base64-encoded PTY output into the terminal grid. |
-| `writeText(text)`  | Feed PTY output as UTF-8 text, for string-based wires. |
-| `finish(exitCode)` | Mark the underlying PTY as exited.                     |
-| `focus()`          | Give the terminal keyboard focus, as a tap would (Android also shows the soft keyboard). Does nothing for a `readOnly` terminal. |
+| `write(base64)`                          | Feed base64-encoded PTY output into the terminal grid. |
+| `writeText(text)`                        | Feed PTY output as UTF-8 text, for string-based wires. |
+| `writeFile(name)`                        | Android only: read a cached PTY chunk (`pty-*.vt`, up to 256 KiB) from `cacheDir/terminal-output`, feed it into the terminal grid, and delete the file. |
+| `fetchSnapshot(url, key, terminal)`      | iOS and Android: fetch a terminal's VT snapshot from `url` (with optional Bearer `key`, no redirects) in native code, keep the VT payload off the JS bridge, and resolve `{ revision, cols, rows, title, workspace, cwd }`. |
+| `showSnapshot(revision)`                 | iOS and Android: redraw the native snapshot stored for `revision`. |
+| `finish(exitCode)`                       | Mark the underlying PTY as exited.                     |
+| `focus()`                                | Give the terminal keyboard focus, as a tap would (Android also shows the soft keyboard). Does nothing for a `readOnly` terminal. |
 
 | Function                  | Description |
 | ------------------------- | ----------- |

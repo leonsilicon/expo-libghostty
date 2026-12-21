@@ -46,6 +46,23 @@ export type TerminalViewRef = {
   write(base64: string): Promise<void>;
   /** Feed PTY output as UTF-8 text, for string-based wires. */
   writeText(text: string): Promise<void>;
+  /** Consume a native PTY chunk from the app cache (Android). */
+  writeFile?(name: string): Promise<void>;
+  /** Fetch a terminal VT snapshot natively without sending VT bytes over the JS bridge (iOS and Android). */
+  fetchSnapshot?(
+    url: string,
+    key: string | undefined,
+    terminal: string
+  ): Promise<{
+    revision: number;
+    cols: number;
+    rows: number;
+    title: string;
+    workspace: string;
+    cwd: string;
+  }>;
+  /** Redraw the native snapshot fetched for the given revision (iOS and Android). */
+  showSnapshot?(revision: number): Promise<void>;
   /** Mark the underlying PTY as exited. */
   finish(exitCode: number): Promise<void>;
   /**

@@ -17,16 +17,21 @@ export default function TerminalView({ ref, onResize, ...props }: TerminalViewPr
 
   useImperativeHandle(ref, () => {
     const whenReady =
-      <A extends unknown[]>(call: (...args: A) => Promise<void>) =>
+      <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
       (...args: A) => {
         if (ready.current) return call(...args);
-        return new Promise<void>((resolve, reject) => {
+        return new Promise<R>((resolve, reject) => {
           pending.current.push(() => call(...args).then(resolve, reject));
         });
       };
     return {
       write: whenReady((base64: string) => native.current!.write(base64)),
       writeText: whenReady((text: string) => native.current!.writeText(text)),
+      writeFile: whenReady((name: string) => native.current!.writeFile!(name)),
+      fetchSnapshot: whenReady((url: string, key: string | undefined, terminal: string) =>
+        native.current!.fetchSnapshot!(url, key, terminal)
+      ),
+      showSnapshot: whenReady((revision: number) => native.current!.showSnapshot!(revision)),
       finish: whenReady((exitCode: number) => native.current!.finish(exitCode)),
       focus: whenReady(() => native.current!.focus()),
     };
