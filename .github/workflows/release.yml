@@ -1,6 +1,7 @@
 name: Release
 
-# A version tag packs the module and attaches the tarball to a GitHub release.
+# A version tag packs the module, attaches the tarball to a GitHub release,
+# and publishes it to npm via OIDC trusted publishing (with provenance).
 
 on:
   push:
@@ -9,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
   publish:
@@ -41,7 +43,7 @@ jobs:
       # postinstall fetched the native binaries into ios/vendor/Frameworks and
       # android/vendor; .npmignore keeps them out so consumers fetch them
       # checksum-pinned at install time instead.
-      - name: Pack and attach to a release
+      - name: Pack, attach to a release, and publish to npm
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -54,3 +56,6 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "$tarball" \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" \
             --notes "Install: https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$tarball"
+          # Uses npm trusted publishing (OIDC); requires the npmjs.com package
+          # setting pointing at leonsilicon/expo-libghostty workflow release.yml.
+          npm publish "$tarball" --provenance --access public
