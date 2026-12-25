@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.0 — 2026-12-25
+
+### 💡 Others
+
+- iOS vendor bump: libghostty-spm 2.2.2026120701 → 2.2.2026122402
+  (XCFramework from ghostty `5123a918e0fc`, which includes everything in
+  libghostty-vt `vt-1.1.0`; vendored Swift sources updated, with no API
+  changes). Android stays on `vt-1.1.0`, the latest libghostty-vt release.
+
 ## 0.13.0 — 2026-12-20
 
 ### 🎉 New features

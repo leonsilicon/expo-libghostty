@@ -26,7 +26,9 @@ jobs:
       - run: pnpm test
       - run: pnpm clean && pnpm build
 
+  # The app builds run on pull requests and by hand, not on pushes to master.
   android:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -68,6 +70,7 @@ jobs:
           -Pandroid.enableShrinkResourcesInReleaseBuilds=true
 
   ios:
+    if: github.event_name != 'push'
     # Expo SDK 58's expo-modules-jsi is a swift-tools-version 6.2 package,
     # which needs the Xcode 26 toolchain.
     runs-on: macos-26
