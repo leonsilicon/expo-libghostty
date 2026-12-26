@@ -58,7 +58,7 @@ allowBuilds:
 
 ## Usage
 
-All byte payloads are base64 strings.
+`write` and `onInput` carry bytes as base64 strings; `writeBytes` takes a `Uint8Array`.
 
 ```tsx
 import { TerminalView, type TerminalViewRef } from '@leonsilicon/expo-libghostty';
@@ -67,7 +67,7 @@ import { useRef } from 'react';
 export function Terminal({ pty }) {
   const terminal = useRef<TerminalViewRef>(null);
 
-  // PTY output -> grid: terminal.current?.write(base64Chunk)
+  // PTY output -> grid: terminal.current?.writeBytes(chunk), or write(base64Chunk)
   // PTY exited -> terminal.current?.finish(exitCode)
 
   return (
@@ -107,6 +107,7 @@ export function Terminal({ pty }) {
 | Ref method         | Description                                            |
 | ------------------ | ------------------------------------------------------ |
 | `write(base64)`                          | Feed base64-encoded PTY output into the terminal grid. |
+| `writeBytes(bytes)`                      | Feed raw PTY output (a `Uint8Array`) into the terminal grid, without base64. A chunk may end inside a character. |
 | `writeText(text)`                        | Feed PTY output as UTF-8 text, for string-based wires. |
 | `writeFile(name)`                        | Android only: read a cached PTY chunk (`pty-*.vt`, up to 256 KiB) from `cacheDir/terminal-output`, feed it into the terminal grid, and delete the file. |
 | `fetchSnapshot(url, key, terminal)`      | iOS and Android: fetch a terminal's VT snapshot from `url` (with optional Bearer `key`, no redirects) in native code, keep the VT payload off the JS bridge, and resolve `{ revision, cols, rows, title, workspace, cwd }`. |

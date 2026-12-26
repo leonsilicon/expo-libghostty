@@ -261,6 +261,14 @@ describe('web TerminalView', () => {
     expect(terminal().written).toEqual([]);
   });
 
+  it('writes bytes as they are, even part of a character', async () => {
+    const { ref } = await render();
+    await loaded();
+    await ref.current!.writeBytes(new Uint8Array([0xe2, 0x94]));
+    await ref.current!.writeBytes(new Uint8Array([0x80]));
+    expect(terminal().written).toEqual([new Uint8Array([0xe2, 0x94]), new Uint8Array([0x80])]);
+  });
+
   it('rejects output that is not base64', async () => {
     const { ref } = await render();
     await loaded();
