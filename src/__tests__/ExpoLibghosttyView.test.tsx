@@ -10,6 +10,7 @@ import TerminalView from '../ExpoLibghosttyView';
 
 const native = vi.hoisted(() => ({
   write: vi.fn<(base64: string) => Promise<void>>(),
+  writeBytes: vi.fn<(bytes: Uint8Array) => Promise<void>>(),
   writeText: vi.fn<(text: string) => Promise<void>>(),
   finish: vi.fn<(exitCode: number) => Promise<void>>(),
   focus: vi.fn<() => Promise<void>>(),
@@ -27,6 +28,7 @@ vi.mock('expo', async () => {
         native.onResize = props.onResize;
         useImperativeHandle(props.ref, () => ({
           write: native.write,
+          writeBytes: native.writeBytes,
           writeText: native.writeText,
           finish: native.finish,
           focus: native.focus,
@@ -57,6 +59,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   native.onResize = undefined;
   native.write.mockResolvedValue();
+  native.writeBytes.mockResolvedValue();
   native.writeText.mockResolvedValue();
   native.finish.mockResolvedValue();
   native.focus.mockResolvedValue();
@@ -104,6 +107,22 @@ describe('TerminalView imperative queue', () => {
     await ref.current!.write('BBBB');
     expect(native.write).toHaveBeenCalledTimes(1);
     expect(native.write).toHaveBeenCalledWith('BBBB');
+  });
+
+  it('keeps bytes in order with base64 output', async () => {
+    const { ref, root } = render();
+    roots.push(root);
+    // The first two bytes of a three-byte character.
+    const bytes = new Uint8Array([0xe2, 0x94]);
+    const writes = [ref.current!.write('AAAA'), ref.current!.writeBytes(bytes)];
+    expect(native.writeBytes).not.toHaveBeenCalled();
+
+    fireResize();
+    await Promise.all(writes);
+    expect(native.writeBytes).toHaveBeenCalledExactlyOnceWith(bytes);
+    expect(native.write.mock.invocationCallOrder[0]).toBeLessThan(
+      native.writeBytes.mock.invocationCallOrder[0]
+    );
   });
 
   it('propagates rejections from flushed calls', async () => {

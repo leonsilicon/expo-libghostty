@@ -26,6 +26,7 @@ export default function TerminalView({ ref, onResize, ...props }: TerminalViewPr
       };
     return {
       write: whenReady((base64: string) => native.current!.write(base64)),
+      writeBytes: whenReady((bytes: Uint8Array) => native.current!.writeBytes(bytes)),
       writeText: whenReady((text: string) => native.current!.writeText(text)),
       writeFile: whenReady((name: string) => native.current!.writeFile!(name)),
       fetchSnapshot: whenReady((url: string, key: string | undefined, terminal: string) =>

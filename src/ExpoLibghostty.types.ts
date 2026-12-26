@@ -44,6 +44,8 @@ export type TerminalDirectoryEvent = {
 export type TerminalViewRef = {
   /** Feed base64-encoded PTY output into the terminal grid. */
   write(base64: string): Promise<void>;
+  /** Feed raw PTY output into the terminal grid. A chunk may end inside a character. */
+  writeBytes(bytes: Uint8Array): Promise<void>;
   /** Feed PTY output as UTF-8 text, for string-based wires. */
   writeText(text: string): Promise<void>;
   /** Consume a native PTY chunk from the app cache (Android). */

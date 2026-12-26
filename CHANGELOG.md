@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.15.0 — 2026-12-25
+
+### 🎉 New features
+
+- `ref.writeBytes(bytes)` (iOS, Android and web): feed raw PTY output into the
+  terminal grid as a `Uint8Array`, without encoding it as base64. A chunk may
+  end inside a character.
 
 ### 🐛 Bug fixes
 

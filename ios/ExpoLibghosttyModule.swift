@@ -32,6 +32,11 @@ public final class ExpoLibghosttyModule: Module {
         view.write(data)
       }.runOnQueue(.main)
 
+      // PTY output bytes → terminal grid.
+      AsyncFunction("writeBytes") { (view: ExpoLibghosttyView, bytes: Data) in
+        view.write(bytes)
+      }.runOnQueue(.main)
+
       // PTY output as UTF-8 text → terminal grid.
       AsyncFunction("writeText") { (view: ExpoLibghosttyView, text: String) in
         view.write(text)

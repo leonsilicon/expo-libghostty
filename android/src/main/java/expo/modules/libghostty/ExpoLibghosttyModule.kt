@@ -68,6 +68,11 @@ class ExpoLibghosttyModule : Module() {
         view.write(data)
       }
 
+      // PTY output bytes → terminal grid.
+      AsyncFunction("writeBytes") { view: ExpoLibghosttyView, bytes: ByteArray ->
+        view.write(bytes)
+      }
+
       // PTY output as UTF-8 text → terminal grid.
       AsyncFunction("writeText") { view: ExpoLibghosttyView, text: String ->
         view.write(text.toByteArray(Charsets.UTF_8))

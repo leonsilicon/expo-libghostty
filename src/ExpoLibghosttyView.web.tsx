@@ -107,6 +107,7 @@ export default function TerminalView({
       });
     return {
       write: (base64) => whenReady((view) => view.write(decodeBase64(base64))),
+      writeBytes: (bytes) => whenReady((view) => view.write(bytes)),
       writeText: (text) => whenReady((view) => view.writeText(text)),
       finish: (exitCode) => whenReady((view) => view.finish(exitCode)),
       focus: () => whenReady((view) => view.focus()),
