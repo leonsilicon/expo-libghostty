@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### 🐛 Bug fixes
+
+- Web: a new terminal no longer shows text of a terminal closed before it. All
+  views shared one WebAssembly memory, and ghostty takes a new page's memory to
+  be zeroed, which freed WebAssembly memory is not. Each terminal now has an
+  instance, and so a memory, of its own. The file `setTerminalWasmUrl` names is
+  still fetched and compiled once; ghostty-web's embedded copy is compiled for
+  every terminal.
+- Web: a theme or background opacity change keeps the old terminal up until its
+  replacement is ready.
+
 ## 0.14.0 — 2026-12-25
 
 ### 💡 Others

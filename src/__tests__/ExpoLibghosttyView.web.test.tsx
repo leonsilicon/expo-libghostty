@@ -214,13 +214,6 @@ const terminal = (index = 0) => ghostty.terminals[index]!;
 const decode = (chunks: Uint8Array[]) => chunks.map((chunk) => new TextDecoder().decode(chunk));
 
 describe('web TerminalView', () => {
-  it('loads ghostty-web from the configured wasm URL', async () => {
-    setTerminalWasmUrl('/assets/ghostty-vt.wasm');
-    await render();
-    await loaded();
-    expect(ghostty.load).toHaveBeenLastCalledWith('/assets/ghostty-vt.wasm');
-  });
-
   it('fits whole cells into the view and reports the cell size', async () => {
     const onResize = vi.fn();
     await render({ fontSize: 10, onResize });
@@ -247,7 +240,6 @@ describe('web TerminalView', () => {
 
   it('holds imperative calls until the first grid, then writes in order', async () => {
     let finishLoading = () => {};
-    setTerminalWasmUrl('/slow.wasm');
     ghostty.load.mockImplementationOnce(
       () => new Promise((resolve) => (finishLoading = () => resolve({})))
     );
@@ -279,7 +271,6 @@ describe('web TerminalView', () => {
 
   it('rejects imperative calls when the renderer cannot load', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    setTerminalWasmUrl('/missing.wasm');
     ghostty.load.mockRejectedValueOnce(new Error('404'));
     const { ref } = await render();
     const pending = expect(ref.current!.writeText('lost')).rejects.toThrow('404');
@@ -365,13 +356,42 @@ describe('web TerminalView', () => {
     await loaded();
     await act(() => ref.current!.writeText('kept'));
     rerender({ theme: { background: '202020' } });
+    // The old terminal stays up, and takes output, until the new one can replace it.
+    expect(terminal(0).disposed).toBe(false);
+    await act(() => ref.current!.writeText('late'));
+    await loaded();
     expect(terminal(0).disposed).toBe(true);
     expect(terminal(1).options.theme).toMatchObject({ background: '#202020' });
-    expect(decode(terminal(1).written)).toEqual(['kept']);
+    expect(decode(terminal(1).written)).toEqual(['kept', 'late']);
     expect(host.style.backgroundColor).toBe('rgb(32, 32, 32)');
 
     rerender({ theme: { background: '#202020' } });
+    await loaded();
     expect(ghostty.terminals).toHaveLength(2);
+  });
+
+  it('mounts only the last of several theme changes', async () => {
+    const { rerender } = await render({ theme: { background: '#101010' } });
+    await loaded();
+    rerender({ theme: { background: '#202020' } });
+    rerender({ theme: { background: '#303030' } });
+    await loaded();
+    expect(ghostty.terminals).toHaveLength(2);
+    expect(terminal(1).options.theme).toMatchObject({ background: '#303030' });
+  });
+
+  it('keeps a working terminal when its replacement cannot load', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { ref, rerender } = await render({ theme: { background: '#101010' } });
+    await loaded();
+    ghostty.load.mockRejectedValueOnce(new Error('404'));
+    rerender({ theme: { background: '#202020' } });
+    await loaded();
+    await act(() => ref.current!.writeText('still here'));
+    expect(terminal(0).disposed).toBe(false);
+    expect(decode(terminal(0).written)).toEqual(['still here']);
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
   });
 });
 
@@ -423,6 +443,7 @@ describe('web TerminalView styling', () => {
     expect(calls()).toEqual([['clearRect', 0, 24, 60, 12]]);
 
     rerender({ fontSize: 10, theme: { background: '#102030' }, backgroundOpacity: 1 });
+    await loaded();
     expect(terminal(0).disposed).toBe(true);
     expect(terminal(1).options.theme).toMatchObject({ background: '#102030' });
     expect(host.style.backgroundColor).toBe('rgb(16, 32, 48)');

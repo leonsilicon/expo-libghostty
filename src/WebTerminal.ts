@@ -168,19 +168,44 @@ export function cursorRects(
   }
 }
 
-let engine: { url: string | undefined; ghostty: Promise<Ghostty> } | undefined;
+let compiled: { url: string; module: Promise<WebAssembly.Module> } | undefined;
 
-/** ghostty-web's WebAssembly, loaded once per URL and shared by every view. */
-export function loadGhostty() {
+async function compile(url: string) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Could not load ${url}: ${response.status}`);
+  return WebAssembly.compile(await response.arrayBuffer());
+}
+
+/**
+ * A ghostty-web engine for one terminal, with a WebAssembly memory of its own.
+ *
+ * Terminals must not share one. ghostty takes a new page's memory to be zeroed, as an operating
+ * system's is, but WebAssembly hands freed memory out again as it was left, so a new terminal's
+ * blank cells would show the text of a terminal closed before it.
+ *
+ * The file `setTerminalWasmUrl` names is fetched and compiled once. ghostty-web only hands out its
+ * embedded copy as a ready engine, so that one is compiled for every terminal.
+ */
+export async function loadGhostty() {
   const url = terminalWasmUrl();
-  if (!engine || engine.url !== url) {
-    const ghostty = Ghostty.load(url).catch((error: unknown) => {
-      if (engine?.ghostty === ghostty) engine = undefined;
+  if (url === undefined) return Ghostty.load();
+  if (compiled?.url !== url) {
+    const module = compile(url).catch((error: unknown) => {
+      if (compiled?.module === module) compiled = undefined;
       throw error;
     });
-    engine = { url, ghostty };
+    compiled = { url, module };
   }
-  return engine.ghostty;
+  const instance = await WebAssembly.instantiate(await compiled.module, {
+    env: {
+      log: (start: number, length: number) => {
+        const { buffer } = instance.exports.memory as WebAssembly.Memory;
+        const message = new TextDecoder().decode(new Uint8Array(buffer, start, length));
+        console.log('[ghostty-vt]', message);
+      },
+    },
+  });
+  return new Ghostty(instance);
 }
 
 export function clampFontSize(size: number | undefined) {
@@ -281,7 +306,7 @@ type TerminalInternals = { handleFontChange(): void; renderer?: CanvasRenderer }
 export class WebTerminal {
   private terminal: Terminal | undefined;
   private surface: HTMLDivElement | undefined;
-  private ghostty: Ghostty | undefined;
+  private engine: Promise<Ghostty> | undefined;
   private readonly observer: ResizeObserver | undefined;
   private grid: TerminalResizeEvent | undefined;
   private transcript: Uint8Array[] = [];
@@ -332,16 +357,7 @@ export class WebTerminal {
     }
     document.fonts?.addEventListener?.('loadingdone', this.fontsLoaded);
     this.loadFonts();
-    loadGhostty().then(
-      (ghostty) => {
-        if (this.disposed) return;
-        this.ghostty = ghostty;
-        this.mount();
-      },
-      (error: unknown) => {
-        if (!this.disposed) this.events().onError?.(error);
-      }
-    );
+    this.load();
   }
 
   /**
@@ -389,10 +405,7 @@ export class WebTerminal {
       this.theme = theme;
       this.backgroundOpacity = backgroundOpacity;
       // ghostty-web fixes a terminal's default colors when it creates it.
-      if (this.terminal) {
-        this.unmount();
-        this.mount();
-      }
+      if (this.terminal) this.load();
     }
   }
 
@@ -430,9 +443,29 @@ export class WebTerminal {
     return this.backgroundOpacity < 1 ? { ...this.theme, background: CLEAR } : this.theme;
   }
 
-  private mount() {
-    const ghostty = this.ghostty;
-    if (!ghostty) return;
+  /**
+   * Mounts a terminal on an engine of its own. The terminal it replaces stays up, and takes
+   * output, until that engine is ready.
+   */
+  private load() {
+    const engine = loadGhostty();
+    this.engine = engine;
+    engine.then(
+      (ghostty) => {
+        if (this.disposed || this.engine !== engine) return;
+        this.unmount();
+        this.mount(ghostty);
+      },
+      (error: unknown) => {
+        if (this.disposed || this.engine !== engine) return;
+        // A terminal that could not be replaced still works, in its old colors.
+        if (this.terminal) console.error('expo-libghostty: could not apply the theme', error);
+        else this.events().onError?.(error);
+      }
+    );
+  }
+
+  private mount(ghostty: Ghostty) {
     const theme = this.terminalTheme();
     const surface = document.createElement('div');
     Object.assign(surface.style, {

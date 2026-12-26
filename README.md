@@ -116,7 +116,7 @@ export function Terminal({ pty }) {
 
 | Function                  | Description |
 | ------------------------- | ----------- |
-| `setTerminalWasmUrl(url)` | Web only: where to load ghostty-web's `ghostty-vt.wasm` from (a URL `fetch` accepts; relative URLs resolve against the document). Call it before the first view mounts. By default the view loads the copy ghostty-web embeds in its JavaScript as a `data:` URL; serve the file yourself (copy `node_modules/ghostty-web/ghostty-vt.wasm` into your public folder) when a Content Security Policy blocks `data:` fetches, or to let the browser cache it. Native platforms ignore it. |
+| `setTerminalWasmUrl(url)` | Web only: where to load ghostty-web's `ghostty-vt.wasm` from (a URL `fetch` accepts; relative URLs resolve against the document). Call it before the first view mounts. By default the view loads the copy ghostty-web embeds in its JavaScript as a `data:` URL; serve the file yourself (copy `node_modules/ghostty-web/ghostty-vt.wasm` into your public folder) when a Content Security Policy blocks `data:` fetches, to let the browser cache it, or to compile it once rather than for every terminal. Native platforms ignore it. |
 
 ### Platform parity
 
